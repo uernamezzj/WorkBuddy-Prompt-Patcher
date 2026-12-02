@@ -383,9 +383,9 @@ B 层是关键：会话 transcript 文件的**创建时间**就是会话开启�
 
 如果在使用、安装部署过程中遇到问题，或想一起交流折腾经验，欢迎加入讨论群：
 
-- **QQ 群名称**：WB 讨论群
-- **QQ 群号**：`1137552676`
+- **QQ 群名称**：WorkBuddy讨论 2 群
+- **QQ 群号**：`1136278734`
 
 <p align="left">
-  <img src="assets/qq_group.jpg" width="280" alt="WB 讨论群二维码 (1137552676)" />
+  <img src="assets/qq_group.png" width="280" alt="WorkBuddy讨论 2 群二维码 (1136278734)" />
 </p>
