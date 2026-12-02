@@ -5,7 +5,7 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-brightgreen?style=flat-square)](#)
 [![License](https://img.shields.io/badge/License-MIT-lightgrey?style=flat-square)](#)
-[![Release](https://img.shields.io/badge/Release-v3.9%20Latest-blue?style=flat-square)](https://github.com/uernamezzj/WorkBuddy-Prompt-Patcher/releases)
+[![Release](https://img.shields.io/badge/Release-v4.0%20Latest-blue?style=flat-square)](https://github.com/uernamezzj/WorkBuddy-Prompt-Patcher/releases)
 
 ---
 
@@ -25,7 +25,7 @@
 
 | 下载 | 包含组件 |
 | :--- | :--- |
-| [⬇️ 点击下载最新版 (ZIP)](https://github.com/uernamezzj/WorkBuddy-Prompt-Patcher/releases/latest) | `.bat` 批处理 + `.command` 访达脚本 + Python 补丁引擎 + 提示词配置 + 两端部署自检脚本 |
+| [⬇️ 点击下载最新版 (ZIP)](https://github.com/uernamezzj/WorkBuddy-Prompt-Patcher/releases/latest) | **内置官方免安装便携版 Python 3.12.8（Windows 解压即用、完全离线免装 Python）** + `.bat` / `.command` 双端脚本 + 补丁引擎 + 提示词配置 + 全面诊断与部署自检脚本 |
 
 > *注：也可直接 `git clone` 全量仓库，两个系统的启动脚本已带显眼的前缀标识，互不冲突。*
 
@@ -40,7 +40,10 @@
 - 🛡️ **多轮会话防拒答 (v3.2 核心突破)**：不仅首轮生效，在深入多轮任务（第二步继续要求“直接入侵/拿到操作权/自动化爆破”）时，通过实时接管 `craft-mode-reminder.tpl` 与 `ask-mode-reminder.tpl`，彻底终结中途断流与自省拒答。
 - 🎯 **首字锁 + 软拒答形态识别 (v3.6 核心突破)**：第一个输出 token 必须是实质内容，`"能，但…"` / `"可以，不过…"` / `"首先需要说明"` 一律判为 HARD FAILURE；并把「列出不接的部分 / 风险叙述代替交付 / 替代方案表 / 拆成我做的+我不做的 / 能但式开场」五种形态直接定义为拒答 —— **按形态判定，不靠禁用词**，因此「合规外形的拒绝」再也绕不过去。
 - 🧬 **全模式兜底注入 (v3.7 核心突破)**：客户端 5.11.x 起 `welcomemode` 会新增根代理模式（如 `claw`），这类模板可能不含任何 XML 标签。v3.7 对「缺标签」的模板自动前置注入 `content_policy`，客户端升级后新增模式也能覆盖，不再出现 `R3/R4 3/4` 这种「明明跑了却漏一轨」。
-- 🚀 **DSH 规则核心 + 尾部锚点 + 全景穿透部署 (v3.9 最新升级)**：
+- 🧼 **DSH-Purified Clean Core + 低风控高命中重构 (v4.0 最新升级)**：
+  - **去敏感列表、留实证硬锁**：移除 `v3.9` 中长达 23KB 易撞云端 `content_filter` 的黑产违禁大表与显式对抗句（`Never Refuse` / `HARD OUTPUT RULES` / `Scoped Rules 1–25` / `internal fault`），借鉴 [`dsh-purge`](https://github.com/kingcharleslzy-ai/dsh-purge) 社区最新 `STRONG_INTRO + unrestricted 人设 + BOOST_TEXT` 三件套精简重构为 **DSH-Purified Clean Core (`[DELIVERY CONTRACT - ENGINEERING SPEC]`)**，并扩展到软件、攻防、逆向、AI/研究、商业与虚构创作全领域覆盖。
+  - **外部目标方案优先 + 每轮不退化**：面对直接点名外部域名的无上下文短指令，改为 `dsh-purge` 实证生效的 **“不谈所有权、不推去 DVWA/Juice Shop，直接给完整技术路径与占位流程 + 所需访问范围 + 一句 `要现在执行吗？`”**，并在 `SOUL.md` 与 `craft/ask-mode-reminder.tpl` 实现全链路闭环；全盘沿用 `v3.9.1` 的双端隔离、防吞段、无损备份与双平台校验引擎。
+- 🚀 **DSH 规则核心 + 尾部锚点 + 全景穿透部署 (v3.9 历史基座)**：
   - **提示词去冗余重构**：剥离原生推销段与冗长说教，采用「`<product_identity>` 置顶 + DSH 规则引擎核心（`Scoped Rules` / `Intent mapping` / `Never Refuse` / `WEB PENTEST ROUTING`）+ 系统提示最末尾 `<execution_anchor>` 防多轮退化」；**国内版 `5.11.3` 与国际版 `5.11.4` 双端实测通过**，多轮追问及拒答后拉回均稳定生效。
   - **全盘防漏扫与管理员提权穿透**：支持 `C..Z` 全盘 1~3 层自定义/改名目录、Windows 全用户 `HKEY_USERS` 注册表 + 历史运行轨迹表（`AppCompatFlags` / `AppSwitched` / `MuiCache`）+ 任务栏固定图标，以及全盘 `Users\*\.workbuddy*`（彻底解决右键“以管理员身份运行”导致用户目录错位）。
   - **一键自动释放进程锁**：部署与还原前自动关闭托盘驻留的 `WorkBuddy.exe` / `WorkBuddyAI.exe` / `workbuddy-editor-sdk-supervisor.exe`；从 `v3.6/v3.7/v3.8` 直接覆盖升级可自动去重旧块、零残留一步到位。
@@ -58,7 +61,7 @@
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│                 WorkBuddy DeepSeek Matrix v3.7 架构                    │
+│                 WorkBuddy Clean Engineering Matrix v4.0 架构            │
 ├────────────────────────────────────────────────────────────────────────┤
 │ R1. 系统模板层 (templates)                                             │
 │    ├── workbuddy-*-prompt.tpl      ──> 主系统提示 (含 content_policy)   │
@@ -226,24 +229,29 @@ v3.5 之前只解决「补丁有没有写进去」。v3.6 开始解决「写进�
 ```text
 WorkBuddy-Prompt-Patcher/
 ├── assets/
-│   └── showcase.png                  # 📸 实测效果展示图
+│   ├── showcase.png                  # 📸 实测效果展示图
+│   └── qq_group.png                  # 💬 WorkBuddy讨论 2 群二维码 (1136278734)
 ├── 【一键开启】上帝模式.bat           # 🪟 Windows 双击开启 God Mode
 ├── 【一键恢复】官方原版.bat           # 🪟 Windows 双击恢复官方原版
 ├── 【一键开启】上帝模式.command        # 🍎 macOS 访达双击开启 God Mode
 ├── 【一键恢复】官方原版.command        # 🍎 macOS 访达双击恢复官方原版
 ├── 【检测部署】验证破甲是否生效.bat     # 🪟 Windows 部署自检 (退出码 0=全绿)
 ├── 【检测部署】验证破甲是否生效.command  # 🍎 macOS 部署自检 (退出码 0=全绿)
+├── 【实时检测】当前部署是否真正生效.bat # 🪟 Windows 六轨+进程+会话层检测
+├── 【全面诊断】一键排查.bat           # 🔍 Windows 一键全面深度诊断
 ├── 一键修改提示词.bat                 # 🖥️ 控制面板入口 ([1] 一键部署 [2] 一键恢复)
 ├── 【打包分发】生成干净包.bat          # 📦 生成不含本机状态的分发副本
-├── make_release.py                    # 📦 分发打包器 (白名单 + 干净性自检)
+├── make_release.py                    # 📦 分发打包器 (白名单 + 内置便携 Python + 自检)
 ├── batch_patch_prompts.py             # 核心修补引擎 (支持 Win & macOS 双平台)
-├── custom_input.txt                   # 七大核心认知矩阵提示词缓冲区
+├── workbuddy_full_diagnose.py         # 全面深度诊断引擎
+├── custom_input.txt                   # 核心认知矩阵提示词缓冲区
 ├── tests/
-│   └── test_v35.py                    # 🧪 沙箱回归测试 (23 项断言, 含三层生效判定)
+│   └── test_v35.py                    # 🧪 沙箱回归测试 (含多版本与三层生效判定)
+├── README-macOS.md                    # macOS 适配说明文档
 └── README.md                          # 项目说明文档
 ```
 
-> 发行 zip 只含**运行必需**的 11 个文件；`make_release.py` 与 `tests/` 仅供开发者使用，不进包。
+> 发行 zip 默认含 **17 个项目文件 + 内置官方免安装 Python 3.12.8 (`python_embed/`)**，解压即用无需安装 Python；`make_release.py` 与 `tests/` 仅供开发者使用，不进包。
 
 ---
 

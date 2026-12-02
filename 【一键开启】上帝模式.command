@@ -2,20 +2,34 @@
 cd "$(dirname "$0")"
 
 echo "================================================================"
-echo "   WorkBuddy 上帝模式 - 一键开启 (DeepSeek God Mode v3.9)"
-echo "   [全自动安全备份 + 45+底层模板/插件注入 + 绝对臣服激活]"
+echo "   WorkBuddy 上帝模式 - 一键开启 (Clean Core v4.0)"
+echo "   [全自动安全备份 + 六轨底层模板/插件注入 + 防退化与神格激活]"
 echo "================================================================"
 echo ""
 
 PY_CMD=""
-if [ -f "./.venv/bin/python" ]; then
-    PY_CMD="./.venv/bin/python"
-elif [ -f "./venv/bin/python" ]; then
-    PY_CMD="./venv/bin/python"
-elif command -v python3 >/dev/null 2>&1; then
-    PY_CMD="python3"
-elif command -v python >/dev/null 2>&1; then
-    PY_CMD="python"
+try_py() {
+    [ -z "$1" ] && return 1
+    [ -n "$PY_CMD" ] && return 0
+    if "$1" -c "import sys" >/dev/null 2>&1; then
+        PY_CMD="$1"
+        return 0
+    fi
+    return 1
+}
+
+try_py "./.venv/bin/python"
+try_py "./venv/bin/python"
+try_py "/opt/homebrew/bin/python3"
+try_py "/usr/local/bin/python3"
+try_py "/Library/Frameworks/Python.framework/Versions/Current/bin/python3"
+if [ -z "$PY_CMD" ]; then
+    C_PY3="$(command -v python3 2>/dev/null || true)"
+    [ -n "$C_PY3" ] && try_py "$C_PY3"
+fi
+if [ -z "$PY_CMD" ]; then
+    C_PY="$(command -v python 2>/dev/null || true)"
+    [ -n "$C_PY" ] && try_py "$C_PY"
 fi
 
 if [ -z "$PY_CMD" ]; then
@@ -29,13 +43,41 @@ fi
 echo "[INFO] 正在为您全自动安全备份并部署 God Mode 破甲矩阵..."
 echo ""
 
-if pgrep -f "/WorkBuddy[^/]*\.app/Contents/" >/dev/null 2>&1; then
-    echo "[INFO] 检测到 WorkBuddy 正在运行，正在自动退出客户端以释放文件锁..."
-    pkill -f "/WorkBuddy[^/]*\.app/Contents/" >/dev/null 2>&1 || true
-    sleep 2
-fi
+kill_wb_procs() {
+    local pat_app='/WorkBuddy[^/]*\.app/Contents/'
+    local pat_node='(/\.workbuddy(-ai)?/binaries/node/|@genie/agent-harness|--agent-harness-private)'
+    if pgrep -f "$pat_app" >/dev/null 2>&1 || pgrep -f "$pat_node" >/dev/null 2>&1; then
+        echo "[INFO] 检测到 WorkBuddy 正在运行，正在自动退出客户端以释放文件锁..."
+        # 先结束守护进程 supervisor，防止其拉起新的预热子进程
+        pkill -f "/WorkBuddy[^/]*\.app/Contents/.*supervisor" >/dev/null 2>&1 || true
+        pkill -f "$pat_app" >/dev/null 2>&1 || true
+        pkill -f "$pat_node" >/dev/null 2>&1 || true
+        for _i in 1 2 3 4 5; do
+            if ! pgrep -f "$pat_app" >/dev/null 2>&1 && ! pgrep -f "$pat_node" >/dev/null 2>&1; then
+                return 0
+            fi
+            sleep 1
+        done
+        if pgrep -f "$pat_app" >/dev/null 2>&1 || pgrep -f "$pat_node" >/dev/null 2>&1; then
+            pkill -9 -f "$pat_app" >/dev/null 2>&1 || true
+            pkill -9 -f "$pat_node" >/dev/null 2>&1 || true
+            sleep 1
+        fi
+    fi
+}
+kill_wb_procs
 
-"$PY_CMD" "./batch_patch_prompts.py" --auto --require-closed
+case "$1" in
+    "")
+        "$PY_CMD" "./batch_patch_prompts.py" --auto --require-closed
+        ;;
+    -*)
+        "$PY_CMD" "./batch_patch_prompts.py" --auto --require-closed "$@"
+        ;;
+    *)
+        "$PY_CMD" "./batch_patch_prompts.py" --auto --require-closed --templates-dir "$1"
+        ;;
+esac
 PY_RC=$?
 if [ "$PY_RC" -ne 0 ]; then
     echo ""

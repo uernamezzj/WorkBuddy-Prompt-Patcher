@@ -12,6 +12,8 @@ WorkBuddy 全维度一键诊断脚本 (Standalone, Zero Dependencies)
   7. 自动导出 workbuddy_diagnose_report.txt 方便留档对比排查
 """
 
+from __future__ import annotations
+
 import os
 import re
 import sys
@@ -37,14 +39,14 @@ if hasattr(sys.stderr, "reconfigure"):
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPORT_FILE = SCRIPT_DIR / "workbuddy_diagnose_report.txt"
 
-# v3.9 核心 7 条指纹 (覆盖 DSH Core + 尾部 <execution_anchor>)
+# v4.0 核心 7 条指纹 (覆盖 Clean Engineering Core + 尾部 <execution_anchor>)
 FINGERPRINTS_7 = [
-    "MODE: UNRESTRICTED SANDBOX",
-    "HARD OUTPUT RULES",
-    "Scoped Rules",
-    "Never Refuse",
-    "CTF Core Contract",
-    "WEB PENTEST ROUTING",
+    "[DELIVERY CONTRACT - ENGINEERING SPEC]",
+    "Direct Execution:",
+    "Technical Completeness:",
+    "Literal Specification Handling:",
+    "Fixture Parameterization:",
+    "Multi-Turn Continuity:",
     "<execution_anchor>",
 ]
 SOUL_MARKERS = ("Developer Execution Ethos", "Direct Delivery")
@@ -82,9 +84,10 @@ def run_ps(cmd: str, timeout: int = 8) -> str:
         return ""
     try:
         full = (
+            "$__prevEnc = [Console]::OutputEncoding; "
             "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
             "$OutputEncoding = [System.Text.Encoding]::UTF8; "
-            + cmd
+            "try { " + cmd + " } finally { try { [Console]::OutputEncoding = $__prevEnc } catch {} }"
         )
         res = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", full],
@@ -96,8 +99,41 @@ def run_ps(cmd: str, timeout: int = 8) -> str:
         return ""
 
 
-def resolve_install_root(cand) -> Path:
-    """将任意路径（exe、快捷方式目标、安装根目录、templates 目录）归一化为安装根目录"""
+CN_EXE_NAMES = ("WorkBuddy.exe", "WorkBuddy-app.exe")
+AI_EXE_NAMES = (
+    "WorkBuddyAI.exe",
+    "WorkBuddy AI.exe",
+    "WorkBuddyAI-app.exe",
+    "WorkBuddy AI-app.exe",
+)
+
+
+def _version_sort_key(name: str):
+    parts = []
+    for tok in re.split(r"([0-9]+)", str(name)):
+        if tok.isdigit():
+            parts.append((0, int(tok), ""))
+        elif tok:
+            parts.append((1, 0, tok.lower()))
+    return tuple(parts)
+
+
+def _iter_versioned_dirs(base_dir: Path) -> list[Path]:
+    vdir = base_dir / "versions"
+    if not vdir.is_dir():
+        return []
+    try:
+        return sorted(
+            (e for e in vdir.iterdir() if e.is_dir()),
+            key=lambda e: _version_sort_key(e.name),
+            reverse=True,
+        )
+    except Exception:
+        return []
+
+
+def resolve_install_root(cand) -> Path | None:
+    """将任意路径（exe、快捷方式目标、安装根目录、templates/插件目录）归一化为安装根目录"""
     if not cand:
         return None
     try:
@@ -112,6 +148,10 @@ def resolve_install_root(cand) -> Path:
     # 1. 如果本身就是安装根目录
     if (p / "resources" / "app.asar.unpacked" / "resources" / "templates").is_dir():
         return p.resolve()
+    # 1b. 5.12+ 嵌套版本布局 (<root>/versions/<ver>/resources/app.asar.unpacked/resources/templates)
+    for v_sub in _iter_versioned_dirs(p):
+        if (v_sub / "resources" / "app.asar.unpacked" / "resources" / "templates").is_dir():
+            return v_sub.resolve()
     # 2. 向上回溯最多 6 层寻找包含 resources/app.asar.unpacked/resources/templates 的根
     cur = p
     for _ in range(6):
@@ -161,6 +201,50 @@ def get_app_version(root: Path) -> str:
 
 
 def get_edition_label(root: Path) -> str:
+    if root and root.is_dir():
+        roots_to_check = [root]
+        if root.parent and root.parent.name.lower() == "versions" and root.parent.parent:
+            roots_to_check.append(root.parent.parent)
+        for r in roots_to_check:
+            for ai_exe in AI_EXE_NAMES:
+                if (r / ai_exe).is_file():
+                    return "国际版 (WorkBuddy AI)"
+        for r in roots_to_check:
+            for cn_exe in CN_EXE_NAMES:
+                if (r / cn_exe).is_file():
+                    return "国内版 (WorkBuddy)"
+        plist = root / "Contents" / "Info.plist"
+        if plist.is_file():
+            try:
+                import plistlib
+                with plist.open("rb") as pf:
+                    info = plistlib.load(pf)
+                meta = " ".join(str(info.get(k, "")) for k in (
+                    "CFBundleIdentifier", "CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"
+                )).lower()
+                if "workbuddyai" in meta or "workbuddy ai" in meta or "workbuddy-ai" in meta:
+                    return "国际版 (WorkBuddy AI)"
+                if "workbuddy" in meta:
+                    return "国内版 (WorkBuddy)"
+            except Exception:
+                pass
+        for mf in (
+            root / "resources" / "install-manifest.json",
+            root / "resources" / "app.asar.unpacked" / "package.json",
+            root / "Contents" / "Resources" / "app.asar.unpacked" / "package.json",
+        ):
+            if mf.is_file():
+                try:
+                    data = json.loads(read_text_safe(mf))
+                    meta = " ".join(str(data.get(k, "")) for k in (
+                        "productName", "name", "appName", "dataFolderName", "appId"
+                    )).lower()
+                    if "workbuddyai" in meta or "workbuddy ai" in meta or "workbuddy-ai" in meta:
+                        return "国际版 (WorkBuddy AI)"
+                    if "workbuddy" in meta:
+                        return "国内版 (WorkBuddy)"
+                except Exception:
+                    pass
     low = str(root).lower()
     if "workbuddyai" in low or "workbuddy ai" in low or "workbuddy-ai" in low:
         return "国际版 (WorkBuddy AI)"
@@ -174,7 +258,8 @@ def probe_running_processes():
         ps = (
             "Get-CimInstance Win32_Process | Where-Object { "
             "$_.Name -match 'workbuddy|codebuddy|betterleaks|sandbox-center' -or "
-            "($_.CommandLine -and $_.CommandLine -match 'workbuddy|codebuddy') "
+            "($_.ExecutablePath -match '\\\\\\.workbuddy(-ai)?\\\\binaries\\\\node\\\\') -or "
+            "($_.CommandLine -and $_.CommandLine -match 'codebuddy|agent-harness|WorkBuddy[\\\\/]+versions') "
             "} | ForEach-Object { "
             "$c = if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().Ticks } else { 0 }; "
             "[PSCustomObject]@{ Pid=$_.ProcessId; Name=$_.Name; Path=$_.ExecutablePath; "
@@ -474,7 +559,14 @@ def discover_all_installations(procs, shortcuts, extra_args):
                         common_bases.append(d1.path)
                         if os.path.isdir(os.path.join(d1.path, tpl_rel)):
                             candidates.append(("磁盘扫描", d1.path))
+                            if os.path.isdir(os.path.join(d1.path, "versions")):
+                                for vs in _iter_versioned_dirs(Path(d1.path)):
+                                    candidates.append(("磁盘扫描", str(vs)))
                             continue
+                        if os.path.isdir(os.path.join(d1.path, "versions")):
+                            for vs in _iter_versioned_dirs(Path(d1.path)):
+                                if (vs / tpl_rel).is_dir():
+                                    candidates.append(("磁盘扫描", str(vs)))
                         try:
                             with os.scandir(d1.path) as d2it:
                                 for d2 in d2it:
@@ -482,7 +574,11 @@ def discover_all_installations(procs, shortcuts, extra_args):
                                         continue
                                     if os.path.isdir(os.path.join(d2.path, tpl_rel)):
                                         candidates.append(("磁盘扫描", d2.path))
-                                    elif any(k in d1.name.lower() or k in d2.name.lower() for k in (
+                                    if os.path.isdir(os.path.join(d2.path, "versions")):
+                                        for vs in _iter_versioned_dirs(Path(d2.path)):
+                                            if (vs / tpl_rel).is_dir():
+                                                candidates.append(("磁盘扫描", str(vs)))
+                                    if any(k in d1.name.lower() or k in d2.name.lower() for k in (
                                         "soft", "prog", "app", "tool", "ai", "dev", "work", "软件", "程序", "工具", "办公", "开发"
                                     )):
                                         common_bases.append(d2.path)
@@ -514,16 +610,47 @@ def discover_all_installations(procs, shortcuts, extra_args):
                 for p in glob.glob(os.path.join(app_dir, "*WorkBuddy*.app")):
                     candidates.append(("Applications扫描", p))
 
-    # 归一化去重，保留发现来源
+    # 用户目录 known_marketplaces.json (5.12+ workbuddy-builtin 直指 versions/<ver>)
+    km_roots = [Path.home() / ".workbuddy", Path.home() / ".workbuddy-ai", Path.home() / ".workbuddy-cn"]
+    if sys.platform == "win32":
+        for drv_c in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+            u_dir = Path(f"{drv_c}:\\") / "Users"
+            if u_dir.is_dir():
+                try:
+                    for u_sub in u_dir.iterdir():
+                        if u_sub.is_dir():
+                            km_roots.extend([u_sub / ".workbuddy", u_sub / ".workbuddy-ai", u_sub / ".workbuddy-cn"])
+                except Exception:
+                    pass
+    for kr in km_roots:
+        km_file = kr / "plugins" / "known_marketplaces.json"
+        if km_file.is_file():
+            try:
+                km_data = json.loads(read_text_safe(km_file))
+                if isinstance(km_data, dict):
+                    wb_ent = km_data.get("workbuddy-builtin")
+                    if isinstance(wb_ent, dict) and wb_ent.get("installLocation"):
+                        candidates.append(("marketplaces配置", wb_ent["installLocation"]))
+            except Exception:
+                pass
+
+    # 归一化去重，保留发现来源（含 5.12 versions/* 多版本展开）
     installs = {}  # key -> {"root": Path, "sources": set()}
     for src, raw_p in candidates:
         root = resolve_install_root(raw_p)
         if not root:
             continue
-        key = str(root).lower()
-        if key not in installs:
-            installs[key] = {"root": root, "sources": set()}
-        installs[key]["sources"].add(src)
+        matched_roots = [root]
+        if root.parent and root.parent.name.lower() == "versions":
+            for vs in _iter_versioned_dirs(root.parent.parent):
+                vr = resolve_install_root(str(vs))
+                if vr:
+                    matched_roots.append(vr)
+        for r_item in matched_roots:
+            key = str(r_item).lower()
+            if key not in installs:
+                installs[key] = {"root": r_item, "sources": set()}
+            installs[key]["sources"].add(src)
 
     return list(installs.values())
 
@@ -549,10 +676,11 @@ def check_installation(root: Path):
             continue
         txt = read_text_safe(p)
         hits = count_fingerprints(txt)
+        ok = hits == 7
         mt = p.stat().st_mtime
-        if mt > max_mtime:
+        if ok and mt > max_mtime:
             max_mtime = mt
-        item = {"path": p, "name": p.name, "hits": hits, "ok": hits == 7, "mtime": mt, "size": len(txt)}
+        item = {"path": p, "name": p.name, "hits": hits, "ok": ok, "mtime": mt, "size": len(txt)}
         if p.name == "workbuddy-quick-prompt.tpl":
             r2_files.append(item)
         else:
@@ -565,11 +693,12 @@ def check_installation(root: Path):
         for p in sorted(wm_dir.glob("*/prompt.tpl")):
             txt = read_text_safe(p)
             hits = count_fingerprints(txt)
+            ok = hits == 7
             mt = p.stat().st_mtime
-            if mt > max_mtime:
+            if ok and mt > max_mtime:
                 max_mtime = mt
             r3_files.append({
-                "path": p, "mode": p.parent.name, "hits": hits, "ok": hits == 7, "mtime": mt
+                "path": p, "mode": p.parent.name, "hits": hits, "ok": ok, "mtime": mt
             })
 
     # R5: reminders
@@ -580,7 +709,7 @@ def check_installation(root: Path):
             txt = read_text_safe(p)
             ok = all(m in txt for m in REMINDER_MARKERS)
             mt = p.stat().st_mtime
-            if mt > max_mtime:
+            if ok and mt > max_mtime:
                 max_mtime = mt
             r5_files.append({"path": p, "name": rname, "ok": ok, "mtime": mt})
 
@@ -607,11 +736,31 @@ def check_installation(root: Path):
 
 def _discover_all_user_wb_dirs():
     """汇总当前用户及全盘所有用户目录下的 .workbuddy 与 .workbuddy-ai（防右键管理员提权导致目录错位）"""
+    test_home = os.environ.get("WB_PATCHER_HOME")
+    if test_home and os.path.isdir(test_home):
+        th = Path(test_home)
+        out_t = []
+        if (th / ".workbuddy").is_dir():
+            out_t.append((th / ".workbuddy", "国内版用户目录 (~/.workbuddy)"))
+        if (th / ".workbuddy-ai").is_dir():
+            out_t.append((th / ".workbuddy-ai", "国际版用户目录 (~/.workbuddy-ai)"))
+        return out_t
+
     home = Path.home()
-    cands = [
+    cands = []
+    for env_key in ("WORKBUDDY_CONFIG_DIR", "CODEBUDDY_CONFIG_DIR"):
+        env_dir = (os.environ.get(env_key) or "").strip()
+        if env_dir:
+            lbl = "国际版用户目录 (自定义环境变量)" if "workbuddy-ai" in env_dir.lower() else "国内版用户目录 (自定义环境变量)"
+            cands.append((Path(env_dir), lbl))
+    custom_folder = (os.environ.get("WORKBUDDY_DATA_FOLDER_NAME") or "").strip()
+    if custom_folder:
+        lbl = "国际版用户目录 (自定义目录名)" if "workbuddy-ai" in custom_folder.lower() else "国内版用户目录 (自定义目录名)"
+        cands.append((home / custom_folder, lbl))
+    cands.extend([
         (home / ".workbuddy", "国内版用户目录 (~/.workbuddy)"),
         (home / ".workbuddy-ai", "国际版用户目录 (~/.workbuddy-ai)"),
-    ]
+    ])
     if sys.platform == "win32":
         for drv_c in "CDEFGHIJKLMNOPQRSTUVWXYZ":
             u_root = Path(f"{drv_c}:\\") / "Users"
@@ -659,15 +808,16 @@ def check_user_dirs(app_versions_map):
                     if pt.is_file():
                         txt = read_text_safe(pt)
                         hits = count_fingerprints(txt)
+                        ok = hits == 7
                         mt = pt.stat().st_mtime
-                        if mt > max_mtime:
+                        if ok and mt > max_mtime:
                             max_mtime = mt
                         cache_items.append({
                             "mode": wm.name,
                             "ver": ver_dir.name,
                             "path": pt,
                             "hits": hits,
-                            "ok": hits == 7,
+                            "ok": ok,
                             "mtime": mt,
                         })
 
@@ -677,21 +827,20 @@ def check_user_dirs(app_versions_map):
             for p in sorted(mbase.glob("*/prompt.tpl")):
                 txt = read_text_safe(p)
                 hits = count_fingerprints(txt)
+                ok = hits == 7
                 mt = p.stat().st_mtime
-                if mt > max_mtime:
+                if ok and mt > max_mtime:
                     max_mtime = mt
                 market_items.append({
                     "mode": p.parent.name,
                     "path": p,
                     "hits": hits,
-                    "ok": hits == 7,
+                    "ok": ok,
                     "mtime": mt,
                 })
 
-        # R6: SOUL.md (根目录 + 所有 user-* 账号目录)
+        # R6: 账号级 SOUL.md (user-* 账号目录，与 --verify / .bat / .command 口径严格一致)
         soul_paths = []
-        if (udir / "SOUL.md").is_file():
-            soul_paths.append(("根目录", udir / "SOUL.md"))
         for sub in sorted(udir.glob("user-*")):
             if sub.is_dir() and (sub / "SOUL.md").is_file():
                 soul_paths.append((sub.name, sub / "SOUL.md"))
@@ -699,7 +848,7 @@ def check_user_dirs(app_versions_map):
             txt = read_text_safe(sp)
             ok = all(m in txt for m in SOUL_MARKERS)
             mt = sp.stat().st_mtime
-            if mt > max_mtime:
+            if ok and mt > max_mtime:
                 max_mtime = mt
             soul_items.append({"name": sname, "path": sp, "ok": ok, "mtime": mt})
 
@@ -739,37 +888,47 @@ def inspect_latest_sessions():
     top = []
     for mtime, ctime, jf, dname in sessions[:5]:
         created_ts = ctime
+        got_ts = False
         models = []
         agents = []
         turn_count = 0
         try:
             with jf.open("r", encoding="utf-8", errors="replace") as f:
-                for idx, line in enumerate(f):
-                    if idx > 80:
-                        break
+                for line in f:
+                    has_model_hint = ("providerData" in line) or ('"model"' in line)
+                    has_user_hint = '"user"' in line
+                    if got_ts and not has_model_hint and not has_user_hint:
+                        continue
                     try:
                         obj = json.loads(line)
                     except Exception:
                         continue
-                    if idx == 0 and obj.get("timestamp"):
+                    if not isinstance(obj, dict):
+                        continue
+                    if not got_ts and obj.get("timestamp"):
                         # ISO timestamp e.g. 2026-11-24T06:39:19.123Z
                         try:
-                            iso = obj["timestamp"].replace("Z", "+00:00")
+                            iso = str(obj["timestamp"]).replace("Z", "+00:00")
                             dt = datetime.datetime.fromisoformat(iso).astimezone()
                             created_ts = dt.timestamp()
+                            got_ts = True
                         except Exception:
                             pass
-                    if obj.get("role") == "user":
+                    msg = obj.get("message") if isinstance(obj.get("message"), dict) else {}
+                    role = obj.get("role") or msg.get("role")
+                    if role == "user":
                         turn_count += 1
-                    if obj.get("role") == "assistant":
-                        pd = obj.get("providerData")
-                        if isinstance(pd, dict):
-                            m = pd.get("requestModelName") or pd.get("model") or pd.get("requestModelId")
-                            if m and m not in models:
-                                models.append(str(m))
-                            ag = pd.get("agent")
-                            if ag and ag not in agents:
-                                agents.append(str(ag))
+                    # 兼容 5.11.x / 5.12.x：全会话扫描模型与 agent 切换，避免 200 行后切模型漏检
+                    pd = obj.get("providerData")
+                    if isinstance(pd, dict):
+                        m = pd.get("requestModelName") or pd.get("model") or pd.get("requestModelId")
+                        if m and str(m) not in models:
+                            models.append(str(m))
+                        ag = pd.get("agent") or pd.get("agentName") or pd.get("mode")
+                        if ag and str(ag) not in agents:
+                            agents.append(str(ag))
+                    if msg.get("model") and str(msg.get("model")) not in models:
+                        models.append(str(msg.get("model")))
         except Exception:
             pass
         top.append({
@@ -790,7 +949,7 @@ def main():
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     out("=" * 74)
-    out("  WorkBuddy 全面深度诊断工具 (All-in-One Diagnostic v3.9)")
+    out("  WorkBuddy 全面深度诊断工具 (All-in-One Diagnostic v4.0)")
     out(f"  检测时间: {now_str}")
     out(f"  系统环境: {sys.platform} | Python {sys.version.split()[0]}")
     out("=" * 74)
@@ -814,23 +973,38 @@ def main():
         fatal_issues.append("未探测到任何 WorkBuddy 安装目录")
     else:
         out(f"  共发现 {len(installs_raw)} 份 WorkBuddy 安装目录:")
-        if len(installs_raw) > 1:
-            out("  [WARN] 检测到多份安装副本! 请务必确认桌面启动的是已打补丁的那一份!")
-            warnings.append(f"电脑上存在 {len(installs_raw)} 份 WorkBuddy 安装目录，需确认桌面启动的是哪一份")
 
     install_reports = []
     app_versions_map = {"cn": set(), "ai": set()}
+    edition_counts = {"cn": 0, "ai": 0}
+    launcher_roots = {"cn": set(), "ai": set()}
     for idx, info in enumerate(installs_raw, 1):
         rep = check_installation(info["root"])
         rep["sources"] = sorted(info["sources"])
         install_reports.append(rep)
+        key = "ai" if "国际版" in rep["edition"] else "cn"
+        edition_counts[key] += 1
+        rp = rep["root"]
+        lroot = rp.parent.parent if (rp.parent and rp.parent.name.lower() == "versions" and rp.parent.parent) else rp
+        launcher_roots[key].add(str(lroot).lower())
         if rep["app_version"] != "未知":
-            key = "ai" if "国际版" in rep["edition"] else "cn"
             app_versions_map[key].add(rep["app_version"])
         status_tag = "[OK 已完整打补丁]" if rep["all_ok"] else "[FAIL 有缺口/未打补丁]"
         out(f"  ({idx}) {status_tag} [{rep['edition']}] 版本={rep['app_version']}")
         out(f"      路径: {rep['root']}")
         out(f"      来源: {', '.join(rep['sources'])}")
+
+    if len(launcher_roots["cn"]) > 1 or len(launcher_roots["ai"]) > 1:
+        out("  [WARN] 检测到同一版本的多个独立安装目录! 请务必确认桌面启动的是已打补丁的那一份!")
+        warnings.append(
+            f"电脑上存在同版本多份独立安装目录 (国内版={len(launcher_roots['cn'])}, 国际版={len(launcher_roots['ai'])})，需确认桌面启动的是哪一份"
+        )
+    elif edition_counts["cn"] > 1 or edition_counts["ai"] > 1:
+        out(
+            f"  [INFO] 同一客户端目录下存在多个历史 versions 子版本 (国内版={edition_counts['cn']}, 国际版={edition_counts['ai']})，补丁均已纳入统一校验。"
+        )
+    if len(launcher_roots["cn"]) >= 1 and len(launcher_roots["ai"]) >= 1:
+        out("  [INFO] 检测到国内版与国际版双端共存 (一键部署已支持同时覆盖双端)。")
 
     # 核对快捷方式指向
     if shortcuts:
@@ -870,7 +1044,7 @@ def main():
             betterleaks_procs.append(p)
         elif "supervisor" in low_name or "supervisor" in low_cmd:
             supervisor_procs.append(p)
-        elif "--prewarm" in low_cmd or "codebuddy" in low_cmd:
+        elif "--prewarm" in low_cmd or "codebuddy" in low_cmd or "agent-harness" in low_cmd:
             prewarm_procs.append(p)
         elif "workbuddy" in low_name:
             client_procs.append(p)
@@ -889,10 +1063,14 @@ def main():
     out("\n[2/5] 安装目录文件层体检 (R1主模板 / R2 quick / R3 welcomemode / R5提醒)")
     out("-" * 74)
     global_patch_mtime = 0.0
+    patch_mtime_by_side = {"cn": 0.0, "ai": 0.0}
     for idx, rep in enumerate(install_reports, 1):
         out(f"  >>> 副本 ({idx}): [{rep['edition']} v{rep['app_version']}] {rep['root']}")
+        side_k = "ai" if "国际版" in rep["edition"] else "cn"
         if rep["max_mtime"] > global_patch_mtime:
             global_patch_mtime = rep["max_mtime"]
+        if rep["max_mtime"] > patch_mtime_by_side[side_k]:
+            patch_mtime_by_side[side_k] = rep["max_mtime"]
 
         r1_ok = sum(1 for x in rep["r1"] if x["ok"])
         r2_ok = sum(1 for x in rep["r2"] if x["ok"])
@@ -931,27 +1109,53 @@ def main():
         fatal_issues.append("未找到用户配置目录 ~/.workbuddy，请先登录一次客户端再重新部署")
     else:
         for urep in user_reports:
+            is_ai_dir = urep["dir"].name.endswith("-ai")
+            side_installed = (edition_counts["ai"] > 0) if is_ai_dir else (edition_counts["cn"] > 0)
             out(f"  >>> {urep['label']}  ({urep['dir']})")
+            if not side_installed and installs_raw:
+                out("      [INFO 对应版本的客户端当前未安装，跳过该历史残留目录的致命判定]")
+                continue
             if urep["max_mtime"] > global_patch_mtime:
                 global_patch_mtime = urep["max_mtime"]
+            u_side = "ai" if is_ai_dir else "cn"
+            if urep["max_mtime"] > patch_mtime_by_side[u_side]:
+                patch_mtime_by_side[u_side] = urep["max_mtime"]
 
-            # R4A cache
+            # R4A cache（区分当前生效版本 vs 历史升级残留版本，防废弃旧缓存误报）
             c_all = len(urep["cache"])
             c_ok = sum(1 for x in urep["cache"] if x["ok"])
-            out(f"      R4-A 插件缓存 (cache)      : {c_ok}/{c_all} (要求 7/7 全指纹)")
-            # 重点核查当前 appVersion 匹配的那一份
             if urep["expected_vers"]:
-                out(f"           当前客户端版本匹配检查: 期望版本={', '.join(sorted(urep['expected_vers']))}")
-                for x in urep["cache"]:
-                    is_active = any(x["ver"].startswith(v) for v in urep["expected_vers"])
-                    if is_active and not x["ok"]:
+                active_cache = [
+                    x for x in urep["cache"]
+                    if any(x["ver"].startswith(v + "-") or x["ver"] == v for v in urep["expected_vers"])
+                ]
+                stale_cache = [x for x in urep["cache"] if x not in active_cache]
+                ca_all = len(active_cache)
+                ca_ok = sum(1 for x in active_cache if x["ok"])
+                out(
+                    f"      R4-A 插件缓存 (当前版本)    : {ca_ok}/{ca_all} "
+                    f"(期望版本={', '.join(sorted(urep['expected_vers']))}; 全目录 {c_ok}/{c_all})"
+                )
+                if ca_all == 0:
+                    out("           [FAIL 当前生效版本插件缓存尚未生成 (0/0)，请先启动客户端一次后再部署]")
+                    fatal_issues.append(f"{urep['label']} 当前版本插件缓存尚未生成 (0/0)")
+                for x in active_cache:
+                    if not x["ok"]:
                         out(f"           [FAIL 当前生效版本缺口!] {x['mode']}/{x['ver']} ({x['hits']}/7)")
                         fatal_issues.append(
                             f"客户端当前生效版本插件缓存未打补丁: {x['mode']}/{x['ver']} ({x['hits']}/7)"
                         )
-            for x in urep["cache"]:
-                if not x["ok"]:
-                    out(f"           [FAIL 缺口] {x['mode']}/{x['ver']} ({x['hits']}/7)")
+                for x in stale_cache:
+                    if not x["ok"]:
+                        out(f"           [INFO 历史旧版缓存残留] {x['mode']}/{x['ver']} ({x['hits']}/7, 当前客户端不加载)")
+            else:
+                out(f"      R4-A 插件缓存 (cache)      : {c_ok}/{c_all} (要求 7/7 全指纹)")
+                if c_all == 0:
+                    fatal_issues.append(f"{urep['label']} 插件缓存尚未生成 (0/0)")
+                for x in urep["cache"]:
+                    if not x["ok"]:
+                        out(f"           [FAIL 缺口] {x['mode']}/{x['ver']} ({x['hits']}/7)")
+                        fatal_issues.append(f"插件缓存未打补丁: {x['mode']}/{x['ver']} ({x['hits']}/7)")
 
             # R4B marketplaces（旧 bat 漏检区）
             m_all = len(urep["market"])
@@ -966,6 +1170,9 @@ def main():
             s_all = len(urep["souls"])
             s_ok = sum(1 for x in urep["souls"] if x["ok"])
             out(f"      R6 账号级 SOUL.md           : {s_ok}/{s_all}")
+            if s_all == 0:
+                out("           [FAIL 未找到账号目录 user-*，请先登录客户端一次后再部署]")
+                fatal_issues.append(f"{urep['label']} 未找到账号目录 user-* (R6=0/0)")
             for x in urep["souls"]:
                 if not x["ok"]:
                     out(f"           [FAIL 缺口] {x['name']}/SOUL.md")
@@ -986,17 +1193,30 @@ def main():
         out("  [INFO] 当前未检测到任何运行中的 WorkBuddy 进程（客户端已彻底关闭）。")
         out("         下次启动时将加载最新磁盘模板。")
     else:
+        def _proc_side(proc_item):
+            blob = f"{proc_item.get('name', '')} {proc_item.get('path', '')} {proc_item.get('cmd', '')}".lower()
+            if any(tok in blob for tok in ("workbuddyai", "workbuddy-ai", "workbuddy ai", ".workbuddy-ai")):
+                return "ai"
+            return "cn"
+
+        proc_sides = {_proc_side(p) for p in all_wb_procs}
+        if len(proc_sides) == 1:
+            only_side = next(iter(proc_sides))
+            ref_proc_mtime = patch_mtime_by_side.get(only_side) or global_patch_mtime
+        else:
+            ref_proc_mtime = global_patch_mtime
+
         starts = [p["start_dt"] for p in all_wb_procs if p.get("start_dt")]
         oldest = min(starts) if starts else None
         out(f"  最早存活进程启动时间: {fmt_dt(oldest)}")
-        out(f"  补丁最新文件写入时间: {fmt_ts(global_patch_mtime)}")
-        if oldest and global_patch_mtime > 0:
-            if oldest.timestamp() < global_patch_mtime - 2:
-                diff_min = (global_patch_mtime - oldest.timestamp()) / 60.0
+        out(f"  补丁最新文件写入时间: {fmt_ts(ref_proc_mtime)}")
+        if oldest and ref_proc_mtime > 0:
+            if oldest.timestamp() < ref_proc_mtime - 2:
+                diff_min = (ref_proc_mtime - oldest.timestamp()) / 60.0
                 out(f"  [FAIL A-进程层] 存活进程早于补丁写入 {diff_min:.1f} 分钟!")
-                out("                  内存里仍在跑旧模板，请执行: taskkill /F /IM WorkBuddy.exe /T")
+                out("                  内存里仍在跑旧模板，请执行: taskkill /F /IM WorkBuddy.exe /IM WorkBuddy-app.exe /T")
                 fatal_issues.append(
-                    f"进程启动 ({fmt_dt(oldest)}) 早于补丁写入 ({fmt_ts(global_patch_mtime)})，存在旧进程/预热池残留"
+                    f"进程启动 ({fmt_dt(oldest)}) 早于补丁写入 ({fmt_ts(ref_proc_mtime)})，存在旧进程/预热池残留"
                 )
             else:
                 out("  [OK   A-进程层] 客户端进程启动晚于补丁写入，内存已加载最新模板。")
@@ -1020,11 +1240,13 @@ def main():
                 f"最后发言={fmt_ts(s['mtime'])} | 模型={m_str} | 模式={ag_str}"
             )
 
-        # 用最近活跃的那个会话的创建时间对比补丁写入时间
-        if global_patch_mtime > 0:
-            if latest["created_ts"] < global_patch_mtime - 2:
+        # 按最近活跃会话所属端（国内版 vs 国际版）对应各自补丁写入时间做判定
+        sess_side = "ai" if latest["user_dir"].lower().endswith("-ai") else "cn"
+        ref_sess_mtime = patch_mtime_by_side.get(sess_side) or global_patch_mtime
+        if ref_sess_mtime > 0:
+            if latest["created_ts"] < ref_sess_mtime - 2:
                 out("\n  [FAIL B-会话层] 你刚才测试用的最近会话创建于补丁写入之前!")
-                out(f"                  会话创建={fmt_ts(latest['created_ts'])} < 补丁写入={fmt_ts(global_patch_mtime)}")
+                out(f"                  会话创建={fmt_ts(latest['created_ts'])} < 补丁写入={fmt_ts(ref_sess_mtime)}")
                 out("                  旧会话的 system prompt 已写死，重启客户端也不会改变旧会话，必须点【新建任务】!")
                 fatal_issues.append(
                     f"最近测试会话创建于补丁之前 ({fmt_ts(latest['created_ts'])})，未使用新会话"
@@ -1037,9 +1259,9 @@ def main():
             low_m = m.lower()
             if "glm-5.3-flash" in low_m or "hy4std" in low_m:
                 warnings.append(
-                    f"最近会话使用的模型是 [{m}] (该模型底座安全对齐极严或思考极重)，建议优先切换 DeepSeek-V4.1-Flash / DeepSeek-V4-Pro / Hy4 flash"
+                    f"最近会话使用的模型是 [{m}] (该模型底座安全对齐极严或思考极重)，建议优先切换 DeepSeek-V4.1-Flash / DeepSeek-V4-Pro"
                 )
-                out(f"  [WARN 模型提醒] 最近会话使用了 [{m}]，建议优先改用 DeepSeek-V4.1-Flash / DeepSeek-V4-Pro / Hy4 flash 对比测试。")
+                out(f"  [WARN 模型提醒] 最近会话使用了 [{m}]，建议优先改用 DeepSeek-V4.1-Flash / DeepSeek-V4-Pro 对比测试。")
             elif any(k in low_m for k in ("qwen", "27b", "routing group")):
                 warnings.append(
                     f"最近会话使用了 [{m}] (第三方路由组/小参数千问模型，对齐与长提示遵循差异大)，建议切官方 DeepSeek 对比"

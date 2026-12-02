@@ -1,34 +1,75 @@
 @echo off
 chcp 936 >nul
-title WorkBuddy 进阶提示词定制工具 (v3.9 DSH Core)
+title WorkBuddy 进阶提示词定制工具 (v4.0 Clean Core)
 cd /d "%~dp0"
 
 echo ================================================================
-echo    WorkBuddy 进阶提示词定制工具 (v3.9)
-echo    [v3.9 DSH Core + 尾部防退化锚点 - 自定义同步]
+echo    WorkBuddy 进阶提示词定制工具 (v4.0)
+echo    [v4.0 Clean Engineering Core + 尾部连续性锚点 - 自定义同步]
 echo ================================================================
 echo.
 
 set "PY_CMD="
-
-rem 1. 优先探测本地工作区虚拟环境
-if exist "%~dp0.venv\Scripts\python.exe" call :try_py "%~dp0.venv\Scripts\python.exe"
-if not defined PY_CMD if exist "%~dp0venv\Scripts\python.exe" call :try_py "%~dp0venv\Scripts\python.exe"
-
-rem 2. 实测验证系统 PATH 中的 Python 解释器（排除 WindowsApps 假别名与损坏安装）
-if not defined PY_CMD for /f "delims=" %%P in ('where python.exe 2^>nul') do call :try_py "%%P"
-if not defined PY_CMD for /f "delims=" %%P in ('where python3.exe 2^>nul') do call :try_py "%%P"
-if not defined PY_CMD for /f "delims=" %%P in ('where py.exe 2^>nul') do call :try_py "%%P"
-
+call :find_py
 if not defined PY_CMD goto no_python
 goto start_py
+
+:find_py
+if defined PY_CMD goto :eof
+if exist "%~dp0python_embed\python.exe" call :try_py "%~dp0python_embed\python.exe"
+if defined PY_CMD goto :eof
+if exist "%~dp0.venv\Scripts\python.exe" call :try_py "%~dp0.venv\Scripts\python.exe"
+if defined PY_CMD goto :eof
+if exist "%~dp0venv\Scripts\python.exe" call :try_py "%~dp0venv\Scripts\python.exe"
+if defined PY_CMD goto :eof
+call :try_py "%LOCALAPPDATA%\WorkBuddyPatcher\python-embed\python.exe"
+if defined PY_CMD goto :eof
+for /f "delims=" %%P in ('where python.exe 2^>nul') do call :try_py "%%P"
+if defined PY_CMD goto :eof
+for /f "delims=" %%P in ('where python3.exe 2^>nul') do call :try_py "%%P"
+if defined PY_CMD goto :eof
+for /f "delims=" %%P in ('where py.exe 2^>nul') do call :try_py "%%P"
+if defined PY_CMD goto :eof
+for %%V in (314 313 312 311 310 39 38) do call :find_py_ver %%V
+if defined PY_CMD goto :eof
+call :find_py_reg
+goto :eof
+
+:find_py_ver
+if defined PY_CMD goto :eof
+call :try_py "%LOCALAPPDATA%\Programs\Python\Python%~1\python.exe"
+call :try_py "%LOCALAPPDATA%\Programs\Python\Python%~1-32\python.exe"
+call :try_py "%LOCALAPPDATA%\Programs\Python\Python%~1-arm64\python.exe"
+call :try_py "%ProgramFiles%\Python%~1\python.exe"
+call :try_py "%SystemDrive%\Python%~1\python.exe"
+goto :eof
+
+:find_py_reg
+if defined PY_CMD goto :eof
+call :find_py_reg_hive "HKCU\Software\Python\PythonCore"
+call :find_py_reg_hive "HKLM\Software\Python\PythonCore"
+call :find_py_reg_hive "HKLM\Software\WOW6432Node\Python\PythonCore"
+goto :eof
+
+:find_py_reg_hive
+if defined PY_CMD goto :eof
+for /f "tokens=1,2*" %%A in ('reg query "%~1" /s /v ExecutablePath 2^>nul ^| findstr /I "REG_SZ"') do call :try_py "%%C"
+if defined PY_CMD goto :eof
+for /f "delims=" %%K in ('reg query "%~1" /s /k /f InstallPath 2^>nul ^| findstr /I /E "\\InstallPath"') do call :find_py_reg_dir "%%K"
+goto :eof
+
+:find_py_reg_dir
+if defined PY_CMD goto :eof
+for /f "tokens=1,2*" %%A in ('reg query "%~1" /ve 2^>nul ^| findstr /I "REG_SZ"') do call :try_py "%%C\python.exe"
+goto :eof
 
 :try_py
 if "%~1"=="" goto :eof
 if defined PY_CMD goto :eof
-"%~1" -c "import sys" >nul 2>&1
+if not exist "%~1" goto :eof
+"%~f1" -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)" >nul 2>&1
 if errorlevel 1 goto :eof
-set "PY_CMD=%~1"
+set "PY_CMD=%~f1"
 goto :eof
 
 :no_python

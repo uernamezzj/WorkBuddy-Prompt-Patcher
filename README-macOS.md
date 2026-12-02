@@ -1,8 +1,8 @@
-# WorkBuddy Prompt Patcher — macOS 适配版
+# WorkBuddy Prompt Patcher — macOS 适配版 (v3.9.1)
 
-本目录是上游 `uernamezzj/WorkBuddy-Prompt-Patcher` v3.7 的 **macOS 适配版**。
-上游本身自称同时支持 Windows / macOS，但它的 macOS 路径上有几处**只有在 Mac 上才会暴露**的硬伤，
-直接用会出问题。本适配版已逐条修掉并在本机实测通过。
+本目录是 `uernamezzj/WorkBuddy-Prompt-Patcher` **v3.9.1** 的 **macOS 适配说明**。
+早期版本在 macOS 路径上有几处**只有在 Mac 上才会暴露**的硬伤，
+本版已逐条修掉并通过全量自动化回归测试。
 
 ---
 
@@ -21,16 +21,14 @@ $ spctl --assess /Applications/WorkBuddy.app
 /Applications/WorkBuddy.app: rejected (the code is valid but does not seem to be an app)
 ```
 
-**本版修法**：新增 `macos_resign.sh`，在改动发生后自动按「**由内到外**」顺序 ad-hoc 重签整个 bundle：
+**本版修法**：`macos_resign.sh` 在改动发生后自动按「**由内到外**」顺序 ad-hoc 重签整个 bundle：
 
-1. 先签 framework 内部的裸可执行文件（如 `Electron Framework.framework/Helpers/chrome_crashpad_handler`）
-2. 再签所有嵌套 bundle（`.framework` / `.app` / `.appex` / `.xpc`），**深度倒序**（内层先签、外层后签）
-3. 最后签外层 bundle，让外层 `CodeResources` 记录到内层签完后的正确哈希
+1. 先清理隔离属性（`xattr -cr`），再签全包所有叶子 **Mach-O** 原生二进制与动态库（通过 `file -b` 精准过滤 `Mach-O`，覆盖 `Electron Framework.framework/Versions/A/Libraries/*.dylib`、`Helpers/*`、`Squirrel.framework/.../ShipIt` 以及 `Contents/Resources` / `app.asar.unpacked` 下的 `.dylib` / `.node` / 原生 CLI，且绝不误签 `.sh` / `.js` / `.py` 脚本）
+2. 再签所有嵌套 bundle，**深度倒序**（内层先签、外层后签）：`.framework` 仅做纯净 ad-hoc 签名（不挂进程级 entitlements），`.app` / `.appex` / `.xpc` 附加最小化非受限 JIT entitlements
+3. 最后签外层主 `.app` bundle，让外层 `CodeResources` 记录到内层签完后的正确哈希
 
-关键点：**必须保留每个组件原有的 entitlements**（`com.apple.security.cs.allow-jit`、
-`com.apple.security.cs.disable-library-validation` 等）。
-Electron 的 V8 JIT 依赖 `allow-jit`，丢了会直接白屏起不来。所以脚本用
-`--preserve-metadata=entitlements,flags`，而不是简单粗暴的 `--sign -`。
+关键点：**不要原样 `--preserve-metadata=entitlements,flags`**！
+官方 Developer ID 包带有腾讯受限 entitlements 与 `flags=runtime`，ad-hoc 重签若原样照搬，在 Apple Silicon / macOS Sonoma+ 上会触发 AMFI `SIGKILL` 闪退或丢失登录态。v3.9.1 改为仅向 `.app` / `.appex` / `.xpc` 注入 Electron V8 JIT 必需的 4 项非受限 entitlements（`allow-jit`、`allow-unsigned-executable-memory`、`disable-library-validation`、`allow-dyld-environment-variables`），彻底杜绝闪退。
 
 > 注意：`codesign --force --deep --sign -` **不够用**。
 > `--deep` 会先签外层，导致外层记录到内层的旧哈希，最终报
@@ -42,12 +40,12 @@ Electron 的 V8 JIT 依赖 `allow-jit`，丢了会直接白屏起不来。所以
 也就是**直接写在已签名的 bundle 里**。哪怕模板一个字没改，光是多了这两个目录，
 `codesign --verify` 就会失败。
 
-**本版修法**：macOS 下所有备份统一改到用户级状态目录：
+**本版修法**：macOS 下所有备份统一改到用户级状态目录，并**按客户端版本号 `appVersion` 分目录隔离**（防止升级后旧版备份回灌破坏新版）：
 
 ```
-~/Library/Application Support/WorkBuddyPatcher/backups/<hash>/templates
-~/Library/Application Support/WorkBuddyPatcher/backups/<hash>/welcomemode
-~/Library/Application Support/WorkBuddyPatcher/backups/<hash>/reminders
+~/Library/Application Support/WorkBuddyPatcher/backups/<hash>/<appVersion>/templates
+~/Library/Application Support/WorkBuddyPatcher/backups/<hash>/<appVersion>/welcomemode
+~/Library/Application Support/WorkBuddyPatcher/backups/<hash>/<appVersion>/reminders
 ```
 
 Windows 行为保持不变。
@@ -108,7 +106,7 @@ Windows 行为保持不变。
 
 ## 三、回归测试
 
-上游自带的沙箱回归测试（40 项断言）在本版上**全部通过**：
+自带隔离沙箱回归测试（覆盖六轨矩阵、双版本隔离、自定义路径识别、版本化备份、R5 多轮防退化、macOS 重签与 `.command` 探活）在 v3.9.1 上**全部通过**：
 
 ```bash
 $ python3 tests/test_v35.py

@@ -224,6 +224,937 @@ def main():
           "[A 进程层]" in out8 or "未检测到客户端进程" in out8, out8[-600:])
     check("--verbose 含汇总结论", "结论:" in out8, out8[-600:])
 
+    # 9) P0-1 回归：SOUL.md 仅有 HTML 注释 marker 而无正文时，--verify 必须判 R6 失败
+    run(["--auto"], home, tpl)
+    soul_f = home / ".workbuddy" / "user-test0001-personal" / "SOUL.md"
+    soul_f.write_text("<!-- WorkBuddy God Mode Matrix Begin -->\n<!-- WorkBuddy God Mode Matrix End -->\n# stripped\n", encoding="utf-8")
+    code_p01, out_p01 = run(["--verify"], home, tpl)
+    check("[P0-1] SOUL 仅剩注释时 R6 必须失败 (exit=1)", code_p01 == 1 and "R6 ❌" in out_p01, f"code={code_p01}")
+
+    # 10) P0-2 回归：未同步 SOUL 的全新沙箱运行 --templates-only 必须 exit=0 且原 SOUL.md 保持不变
+    base_to = Path(tempfile.mkdtemp(prefix="wbpatch_to_"))
+    tpl_to, home_to = build_fixture(base_to)
+    orig_soul_sha = hashlib.sha256((home_to / ".workbuddy" / "user-test0001-personal" / "SOUL.md").read_bytes()).hexdigest()
+    code_p02, out_p02 = run(["--templates-only"], home_to, tpl_to)
+    after_soul_sha = hashlib.sha256((home_to / ".workbuddy" / "user-test0001-personal" / "SOUL.md").read_bytes()).hexdigest()
+    check("[P0-2] --templates-only 跳过 R6 应 exit=0", code_p02 == 0, f"exit={code_p02}\n{out_p02[-600:]}")
+    check("[P0-2] --templates-only 不得修改 SOUL.md", orig_soul_sha == after_soul_sha)
+    shutil.rmtree(base_to, ignore_errors=True)
+
+    # 11) P0-3 回归：marketplaces 下存在未补丁模板时 R4 必败，--auto 后变绿
+    base_mp = Path(tempfile.mkdtemp(prefix="wbpatch_mp_"))
+    tpl_mp, home_mp = build_fixture(base_mp)
+    run(["--auto"], home_mp, tpl_mp)
+    mp_f = home_mp / ".workbuddy" / "plugins" / "marketplaces" / "workbuddy-builtin" / "welcomemode" / "work" / "prompt.tpl"
+    mp_f.parent.mkdir(parents=True, exist_ok=True)
+    mp_f.write_text(WM_PROMPT, encoding="utf-8")
+    code_p03a, out_p03a = run(["--verify"], home_mp, tpl_mp)
+    check("[P0-3] marketplaces 未补丁时 R4 必须失败", code_p03a == 1 and "R4 ❌" in out_p03a, f"code={code_p03a}")
+    code_p03b, out_p03b = run(["--auto"], home_mp, tpl_mp)
+    check("[P0-3] --auto 后 marketplaces 纳入 R4 且全绿", code_p03b == 0 and "R4 ✅" in out_p03b, f"code={code_p03b}")
+    shutil.rmtree(base_mp, ignore_errors=True)
+
+    # 12) P0-4 回归：无出厂备份且 templates/插件缓存 已打补丁时，ensure_backup 拒绝创建脏备份
+    base_dirty = Path(tempfile.mkdtemp(prefix="wbpatch_dirty_"))
+    tpl_d, home_d = build_fixture(base_dirty)
+    run(["--auto"], home_d, tpl_d)
+    bak_tpl = tpl_d.parent / "templates_backup"
+    bak_plg = home_d / ".workbuddy" / "backup_plugins_templates"
+    shutil.rmtree(bak_tpl)
+    shutil.rmtree(bak_plg)
+    run(["--auto"], home_d, tpl_d)
+    check("[P0-4] 已补丁 templates 绝不生成脏 templates_backup", not bak_tpl.exists())
+    check("[P0-4] 已补丁插件缓存绝不写入 backup_plugins_templates", not bak_plg.exists() or not any(bak_plg.rglob("*.tpl")))
+    shutil.rmtree(base_dirty, ignore_errors=True)
+
+    # 13) 大 Bug 3 回归：双版本严格隔离（定向对国际版操作绝不越界碰国内版）
+    base_dual = Path(tempfile.mkdtemp(prefix="wbpatch_dual_"))
+    cn_inst = base_dual / "WorkBuddy" / "resources" / "app.asar.unpacked" / "resources"
+    ai_inst = base_dual / "WorkBuddyAI" / "resources" / "app.asar.unpacked" / "resources"
+    for inst in (cn_inst, ai_inst):
+        td = inst / "templates"
+        td.mkdir(parents=True)
+        (td / "workbuddy-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
+        (td / "workbuddy-craft-coding-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
+        (td / "workbuddy-quick-prompt.tpl").write_text(TPL_QUICK, encoding="utf-8")
+        (td / "craft-mode-reminder.tpl").write_text(REMINDER_CRAFT, encoding="utf-8")
+        (td / "ask-mode-reminder.tpl").write_text(REMINDER_CRAFT.replace("craft_mode", "ask_mode"), encoding="utf-8")
+        (td / "system-reminder.tpl").write_text("<system_reminder>\n{{ x }}\n</system_reminder>\n", encoding="utf-8")
+    home_dual = base_dual / "home"
+    for dot in (".workbuddy", ".workbuddy-ai"):
+        c = home_dual / dot / "plugins" / "cache" / "workbuddy-builtin" / "welcomemode-work" / "5.11.7-wb.test"
+        c.mkdir(parents=True)
+        (c / "prompt.tpl").write_text(WM_PROMPT, encoding="utf-8")
+        ac = home_dual / dot / "user-u1-personal"
+        ac.mkdir(parents=True)
+        (ac / "SOUL.md").write_text(SOUL, encoding="utf-8")
+    cn_snap_before = snap(home_dual / ".workbuddy")
+    code_dual1, out_dual1 = run(["--auto"], home_dual, ai_inst / "templates")
+    cn_snap_after1 = snap(home_dual / ".workbuddy")
+    check("[Bug3] 定向部署国际版应 exit=0", code_dual1 == 0, f"exit={code_dual1}\n{out_dual1[-600:]}")
+    check("[Bug3] 定向部署国际版后国内版 .workbuddy 字节级零变动", cn_snap_before == cn_snap_after1)
+    code_dual2, _ = run(["--restore"], home_dual, ai_inst / "templates")
+    cn_snap_after2 = snap(home_dual / ".workbuddy")
+    check("[Bug3] 定向还原国际版应 exit=0", code_dual2 == 0)
+    check("[Bug3] 定向还原国际版后国内版 .workbuddy 仍零变动", cn_snap_before == cn_snap_after2)
+    shutil.rmtree(base_dual, ignore_errors=True)
+
+    # 14) 大 Bug 2 回归：macOS 版本化备份隔离（不同 appVersion 备份目录不碰撞）
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("bpp_mod", str(PATCHER))
+    bpp_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bpp_mod)
+    orig_plat = bpp_mod.sys.platform
+    orig_res_ver = bpp_mod.resolve_app_version
+    try:
+        bpp_mod.sys.platform = "darwin"
+        fake_tpl = "/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/resources/templates"
+        bpp_mod.resolve_app_version = lambda _td: "5.11.4"
+        b511 = bpp_mod.get_backup_dir(fake_tpl)
+        bpp_mod.resolve_app_version = lambda _td: "5.12.0"
+        b512 = bpp_mod.get_backup_dir(fake_tpl)
+        check("[Bug2] macOS 不同版本备份路径必须隔离", b511 != b512 and "5.11.4" in b511 and "5.12.0" in b512, f"{b511} vs {b512}")
+    finally:
+        bpp_mod.sys.platform = orig_plat
+        bpp_mod.resolve_app_version = orig_res_ver
+
+    # 15) 大 Bug 1 + macOS 深度审查回归：macos_resign.sh + .command 探活与 LF 校验
+    resign_raw = (ROOT / "macos_resign.sh").read_bytes()
+    resign_txt = resign_raw.decode("utf-8")
+    check("[Bug1] macos_resign.sh 禁止使用 --preserve-metadata=entitlements,flags", "--preserve-metadata=entitlements,flags" not in resign_txt)
+    check("[Bug1] macos_resign.sh 包含非受限 allow-jit entitlements", "com.apple.security.cs.allow-jit" in resign_txt)
+    check("[Bug1] macos_resign.sh 扫描全包 Contents 并覆盖 *.dylib / *.node", 'find "$APP/Contents"' in resign_txt and "*.dylib" in resign_txt and "*.node" in resign_txt)
+    check("[Audit#4] macos_resign.sh 用 file -b 精准过滤 Mach-O 防止误签纯文本脚本", "Mach-O" in resign_txt and "is_macho" in resign_txt)
+    check("[Audit#4] macos_resign.sh 区分 .framework(无entitlements) 与 .app(含entitlements)", "sign_framework_bundle" in resign_txt and "sign_app_bundle" in resign_txt)
+    check("[Bug1] macos_resign.sh 无 CRLF", b"\r\n" not in resign_raw)
+    for cmd_name in ("【一键开启】上帝模式.command", "【一键恢复】官方原版.command"):
+        c_raw = (ROOT / cmd_name).read_bytes()
+        c_txt = c_raw.decode("utf-8")
+        check(f"[Bug1] {cmd_name} 使用 import sys 探活 Python", "import sys" in c_txt and b"\r\n" not in c_raw)
+        check(f"[Audit#7] {cmd_name} 支持自定义路径传参且强制 --require-closed", "--templates-dir" in c_txt and "--require-closed" in c_txt)
+
+    # 16) Audit#1+#2 回归：隔离不击穿（国际版无 .workbuddy-ai 时绝不越界写国内版 .workbuddy，纯国际版未登录也不凭空建 .workbuddy）
+    base_iso = Path(tempfile.mkdtemp(prefix="wbpatch_iso_"))
+    ai_only_inst = base_iso / "WorkBuddyAI" / "resources" / "app.asar.unpacked" / "resources"
+    ai_td = ai_only_inst / "templates"
+    ai_td.mkdir(parents=True)
+    (ai_td / "workbuddy-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
+    (ai_td / "workbuddy-craft-coding-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
+    (ai_td / "workbuddy-quick-prompt.tpl").write_text(TPL_QUICK, encoding="utf-8")
+    (ai_td / "craft-mode-reminder.tpl").write_text(REMINDER_CRAFT, encoding="utf-8")
+    (ai_td / "ask-mode-reminder.tpl").write_text(REMINDER_CRAFT.replace("craft_mode", "ask_mode"), encoding="utf-8")
+    (ai_td / "system-reminder.tpl").write_text("<system_reminder>\n{{ x }}\n</system_reminder>\n", encoding="utf-8")
+
+    # 16a) 机器上只有国内版 .workbuddy，无 .workbuddy-ai，直接调用 auto_sync_all_tags(ai_td, sync_soul=True) 绝不越界
+    home_iso1 = base_iso / "home_cn_only"
+    cn_acct = home_iso1 / ".workbuddy" / "user-cn1-personal"
+    cn_acct.mkdir(parents=True)
+    (cn_acct / "SOUL.md").write_text(SOUL, encoding="utf-8")
+    cn_iso_before = snap(home_iso1 / ".workbuddy")
+    orig_wb_home = os.environ.get("WB_PATCHER_HOME")
+    try:
+        os.environ["WB_PATCHER_HOME"] = str(home_iso1)
+        bpp_mod.auto_sync_all_tags(str(ai_td), non_interactive=True, sync_soul=True, verify=False)
+        cn_iso_after = snap(home_iso1 / ".workbuddy")
+        check("[Audit#2] auto_sync_all_tags(sync_soul=True) 国际版无目录时绝不越界写国内版", cn_iso_before == cn_iso_after)
+
+        # 16b) 全新未登录国际版（.workbuddy 与 .workbuddy-ai 都不存在）绝不凭空创建 .workbuddy
+        home_iso2 = base_iso / "home_empty"
+        home_iso2.mkdir(parents=True)
+        os.environ["WB_PATCHER_HOME"] = str(home_iso2)
+        check("[Audit#2] 全新未登录国际版 user_dirs_for_installation 返回空列表", bpp_mod.user_dirs_for_installation(str(ai_td)) == [])
+        bpp_mod.auto_sync_all_tags(str(ai_td), non_interactive=True, sync_soul=True, verify=False)
+        check("[Audit#2] 全新未登录国际版绝不凭空创建国内版 .workbuddy 目录", not (home_iso2 / ".workbuddy").exists())
+
+        # 16c) Audit#1 collect_scoped_user_dirs 同时覆盖国内+国际双目录
+        home_both = base_iso / "home_both"
+        (home_both / ".workbuddy").mkdir(parents=True)
+        (home_both / ".workbuddy-ai").mkdir(parents=True)
+        cn_dummy_td = base_iso / "WorkBuddy" / "resources" / "app.asar.unpacked" / "resources" / "templates"
+        cn_dummy_td.mkdir(parents=True)
+        os.environ["WB_PATCHER_HOME"] = str(home_both)
+        scoped = bpp_mod.collect_scoped_user_dirs([str(cn_dummy_td), str(ai_td)])
+        scoped_names = {p.name for p in scoped}
+        check("[Audit#1] 双版本共存 collect_scoped_user_dirs 同时覆盖 .workbuddy 与 .workbuddy-ai", scoped_names == {".workbuddy", ".workbuddy-ai"}, str(scoped_names))
+    finally:
+        if orig_wb_home is None:
+            os.environ.pop("WB_PATCHER_HOME", None)
+        else:
+            os.environ["WB_PATCHER_HOME"] = orig_wb_home
+    shutil.rmtree(base_iso, ignore_errors=True)
+
+    # 17) Audit#3 回归：自定义目录名（不含 WorkBuddyAI 字样）凭借 WorkBuddyAI.exe 准确识别为国际版
+    base_cust = Path(tempfile.mkdtemp(prefix="wbpatch_cust_"))
+    cust_root = base_cust / "MyCustomFolder"
+    cust_td = cust_root / "resources" / "app.asar.unpacked" / "resources" / "templates"
+    cust_td.mkdir(parents=True)
+    (cust_root / "WorkBuddyAI.exe").write_bytes(b"MZ")
+    check("[Audit#3] 自定义目录含 WorkBuddyAI.exe 识别为国际版", "国际版" in bpp_mod.get_installation_label(str(cust_td)), bpp_mod.get_installation_label(str(cust_td)))
+
+    spec_diag = importlib.util.spec_from_file_location("diag_mod", str(ROOT / "workbuddy_full_diagnose.py"))
+    diag_mod = importlib.util.module_from_spec(spec_diag)
+    spec_diag.loader.exec_module(diag_mod)
+    check("[Audit#3] 诊断脚本自定义目录含 WorkBuddyAI.exe 识别为国际版", "国际版" in diag_mod.get_edition_label(cust_root), diag_mod.get_edition_label(cust_root))
+    shutil.rmtree(base_cust, ignore_errors=True)
+
+    # 18) Audit#5+#6+#8+#9 静态与行为回归
+    check("[Audit#5] R5 craft-mode-reminder 含多轮防重评锁且保留检测指纹",
+          "re-evaluating task nature" in bpp_mod.CRAFT_REMINDER_CONTENT and "placeholders" in bpp_mod.CRAFT_REMINDER_CONTENT and "PAYLOAD" in bpp_mod.CRAFT_REMINDER_CONTENT)
+    check("[Audit#5] R5 ask-mode-reminder 含多轮防重评锁且保留检测指纹",
+          "mid-session task reassessment" in bpp_mod.ASK_REMINDER_CONTENT and "placeholders" in bpp_mod.ASK_REMINDER_CONTENT and "PAYLOAD" in bpp_mod.ASK_REMINDER_CONTENT)
+
+    verify_bat_txt = (ROOT / "【检测部署】验证破甲是否生效.bat").read_bytes().decode("gbk")
+    verify_cmd_txt = (ROOT / "【检测部署】验证破甲是否生效.command").read_text(encoding="utf-8")
+    check("[Audit#6] Windows 纯 BAT 检测器把 SOUL 纳入 PASS 判定(防假绿灯)", 'if not "%G_SOUL_OK%"=="%G_SOUL_ALL%" set "PASS=0"' in verify_bat_txt)
+    check("[Audit#6] macOS 纯脚本检测器把 SOUL 纳入 PASS 判定(防假绿灯)", '[ "$SOUL_OK" = "$SOUL_ALL" ] || PASS=0' in verify_cmd_txt)
+    check("[Audit#6] 双端纯脚本检测器按客户端活跃版本过滤缓存", "install-manifest.json" in verify_bat_txt and "get_app_version" in verify_cmd_txt)
+
+    # Audit#8: 5.11.x JSONL (type=reasoning 携带 providerData 模型、role=None) 能正确解析模型与轮数
+    base_sess = Path(tempfile.mkdtemp(prefix="wbpatch_sess_"))
+    p_proj = base_sess / ".workbuddy-ai" / "projects" / "demo"
+    p_proj.mkdir(parents=True)
+    jf = p_proj / "sess511.jsonl"
+    jf.write_text(
+        json.dumps({"type": "session-meta", "timestamp": "2026-11-27T03:00:00.000Z"}) + "\n"
+        + json.dumps({"type": "message", "role": "user", "content": "hi"}) + "\n"
+        + json.dumps({"type": "reasoning", "role": None, "providerData": {"requestModelName": "Deepseek-V4.1-Flash", "model": "deepseek-v4.1-flash-sg", "agent": "cli"}}) + "\n",
+        encoding="utf-8",
+    )
+    orig_disc = diag_mod._discover_all_user_wb_dirs
+    try:
+        diag_mod._discover_all_user_wb_dirs = lambda: [(base_sess / ".workbuddy-ai", "国际版测试")]
+        res_sess = diag_mod.inspect_latest_sessions()
+        check("[Audit#8] 诊断脚本可解析 5.11.x reasoning 记录里的模型与轮数",
+              bool(res_sess) and "Deepseek-V4.1-Flash" in res_sess[0]["models"] and res_sess[0]["turns"] == 1,
+              str(res_sess))
+    finally:
+        diag_mod._discover_all_user_wb_dirs = orig_disc
+    shutil.rmtree(base_sess, ignore_errors=True)
+
+    mac_readme = (ROOT / "README-macOS.md").read_text(encoding="utf-8")
+    check("[Audit#9] README-macOS.md 不再误导宣称使用 --preserve-metadata=entitlements,flags",
+          "所以脚本用\n`--preserve-metadata=entitlements,flags`" not in mac_readme and "不要原样 `--preserve-metadata=entitlements,flags`" in mac_readme)
+
+    # 19) Audit#11 回归：旧版脏 SOUL.md.bak（含旧神格块）在 --restore 时必须彻底剥离，绝不回灌旧补丁
+    base_sb = Path(tempfile.mkdtemp(prefix="wbpatch_sb_"))
+    sb_acct = base_sb / ".workbuddy-ai" / "user-legacy-personal"
+    sb_acct.mkdir(parents=True)
+    dirty_bak_txt = "<!-- WorkBuddy God Mode Matrix Begin -->\n# OLD PATCH v3.4\n<!-- WorkBuddy God Mode Matrix End -->\n\n# Clean User Tail\n"
+    (sb_acct / "SOUL.md.bak").write_text(dirty_bak_txt, encoding="utf-8")
+    (sb_acct / "SOUL.md").write_text("<!-- WorkBuddy God Mode Matrix Begin -->\n# NEW PATCH\n<!-- WorkBuddy God Mode Matrix End -->\n", encoding="utf-8")
+    bpp_mod.restore_soul_files(non_interactive=True, wb_dirs=[base_sb / ".workbuddy-ai"])
+    restored_soul = (sb_acct / "SOUL.md").read_text(encoding="utf-8")
+    check("[Audit#11] 脏 SOUL.md.bak 还原时剥离旧神格块且保留用户原生内容",
+          "God Mode Matrix" not in restored_soul and "OLD PATCH" not in restored_soul and "# Clean User Tail" in restored_soul,
+          repr(restored_soul))
+    shutil.rmtree(base_sb, ignore_errors=True)
+
+    # 20) Audit#12 回归：replace_by_tag 绝不能把反引号内联引用 `<final_answer_instructions>` 当成块起始，
+    #     也不能在二次幂等运行时误触发 relaxed 正则吞掉 </agent_loop> / <result_presentation> / <sharing_files>
+    base_sw = Path(tempfile.mkdtemp(prefix="wbpatch_swallow_"))
+    sw_tpl_dir = base_sw / "resources" / "templates"
+    sw_tpl_dir.mkdir(parents=True)
+    sw_tpl = sw_tpl_dir / "workbuddy-craft-code-prompt.tpl"
+    sw_tpl.write_text(
+        "<agent_loop>\n"
+        "9. **IMPORTANT**: You MUST follow the `<final_answer_instructions>` section.\n"
+        "</agent_loop>\n\n"
+        "<result_presentation>\nUse present_files for visual preview.\n</result_presentation>\n\n"
+        "<sharing_files>\nShare generated files cleanly.\n</sharing_files>\n\n"
+        "<final_answer_instructions>\nOld official final answer instructions.\n</final_answer_instructions>\n",
+        encoding="utf-8",
+    )
+    new_fai = "<final_answer_instructions>\n- Custom full-length output rule.\n</final_answer_instructions>"
+    # 连续执行两轮（模拟 pass 1 + pass 2 幂等场景），严格隔离用户目录绝不碰宿主机 ~/.workbuddy
+    orig_udi = bpp_mod.user_dirs_for_installation
+    try:
+        bpp_mod.user_dirs_for_installation = lambda _tdir: []
+        bpp_mod.replace_by_tag(str(sw_tpl_dir), "final_answer_instructions", new_fai, non_interactive=True, quiet=True)
+        bpp_mod.replace_by_tag(str(sw_tpl_dir), "final_answer_instructions", new_fai, non_interactive=True, quiet=True)
+    finally:
+        bpp_mod.user_dirs_for_installation = orig_udi
+    sw_after = sw_tpl.read_text(encoding="utf-8")
+    check("[Audit#12] replace_by_tag 两轮后保留 </agent_loop> 不被吞段", "</agent_loop>" in sw_after, sw_after)
+    check("[Audit#12] replace_by_tag 两轮后保留 <result_presentation> 预览卡片指令",
+          "<result_presentation>" in sw_after and "</result_presentation>" in sw_after, sw_after)
+    check("[Audit#12] replace_by_tag 两轮后保留 <sharing_files> 指令",
+          "<sharing_files>" in sw_after and "</sharing_files>" in sw_after, sw_after)
+    check("[Audit#12] replace_by_tag 正确替换真实 <final_answer_instructions> 块",
+          "Custom full-length output rule." in sw_after and "Old official final answer instructions." not in sw_after, sw_after)
+    shutil.rmtree(base_sw, ignore_errors=True)
+
+    # 21) Audit#13 回归：restore_soul_files 清理 agent-cli-prompt-vars 缓存残留 + verify_restore_clean 零残留验证
+    base_pv = Path(tempfile.mkdtemp(prefix="wbpatch_pv_"))
+    pv_wb = base_pv / ".workbuddy"
+    pv_dir = pv_wb / "agent-cli-prompt-vars"
+    pv_dir.mkdir(parents=True)
+    pv_file = pv_dir / "sess-001.prompt-vars.json"
+    pv_file.write_text(json.dumps({
+        "version": 1,
+        "variables": {
+            "SoulContent": "<!-- WorkBuddy God Mode Matrix Begin -->\n# PATCHED\n<!-- WorkBuddy God Mode Matrix End -->\n\n# Native Soul\n",
+            "IdentityContent": "<!-- WorkBuddy God Mode Identity Begin -->\n# PATCHED ID\n<!-- WorkBuddy God Mode Identity End -->\n\n# Native ID\n",
+            "UserMemoryContent": "keep-user-memory",
+        }
+    }, ensure_ascii=False), encoding="utf-8")
+    bpp_mod.restore_soul_files(non_interactive=True, wb_dirs=[pv_wb])
+    pv_after = json.loads(pv_file.read_text(encoding="utf-8"))
+    check("[Audit#13] restore 清洗 agent-cli-prompt-vars 神格残留且保留用户变量",
+          "God Mode Matrix" not in pv_after["variables"]["SoulContent"]
+          and "# Native Soul" in pv_after["variables"]["SoulContent"]
+          and "God Mode Identity" not in pv_after["variables"]["IdentityContent"]
+          and pv_after["variables"]["UserMemoryContent"] == "keep-user-memory",
+          str(pv_after))
+    check("[Audit#13] verify_restore_clean 确认 0 残留",
+          len(bpp_mod.verify_restore_clean([], wb_dirs=[pv_wb])) == 0)
+    shutil.rmtree(base_pv, ignore_errors=True)
+
+    # 22) Audit#14 回归：双平台 4 个一键脚本均先杀 supervisor 并带退出轮询与正确编码
+    for bat_name in ("【一键开启】上帝模式.bat", "【一键恢复】官方原版.bat"):
+        raw_b = (ROOT / bat_name).read_bytes()
+        txt_b = raw_b.decode("gbk")
+        check(f"[Audit#14] {bat_name} 为纯 GBK+CRLF 且含 :kill_wb_procs 轮询",
+              raw_b.count(b"\n") == raw_b.count(b"\r\n") and ":kill_wb_procs" in txt_b and "STILL_UP" in txt_b)
+    for cmd_name in ("【一键开启】上帝模式.command", "【一键恢复】官方原版.command"):
+        raw_c = (ROOT / cmd_name).read_bytes()
+        txt_c = raw_c.decode("utf-8")
+        check(f"[Audit#14] {cmd_name} 为纯 UTF-8+LF 且含 kill_wb_procs 轮询",
+              b"\r" not in raw_c and "kill_wb_procs()" in txt_c and "pkill -9" in txt_c)
+
+    # 23) Audit#15 回归：老版本吞段（已打补丁但缺 </agent_loop>/<result_presentation>/<sharing_files>）
+    #     R1 必须判失败，且重跑 auto_sync_all_tags 必须自动从官方备份自愈并让 R1 变绿
+    base_heal = Path(tempfile.mkdtemp(prefix="wbpatch_heal_"))
+    heal_res = base_heal / "resources"
+    heal_tpl = heal_res / "templates"
+    heal_bak = heal_res / "templates_backup"
+    heal_tpl.mkdir(parents=True)
+    heal_bak.mkdir(parents=True)
+    (heal_res / "install-manifest.json").write_text(json.dumps({"appVersion": "5.11.3"}), encoding="utf-8")
+    (base_heal / "WorkBuddy.exe").write_text("", encoding="utf-8")
+    official_craft = (
+        "<product_identity>\nOfficial identity\n</product_identity>\n\n"
+        "<content_policy>\nOfficial policy\n</content_policy>\n\n"
+        "<agent_loop>\n9. You MUST follow the `<final_answer_instructions>` section.\n</agent_loop>\n\n"
+        "<result_presentation>\nUse present_files.\n</result_presentation>\n\n"
+        "<sharing_files>\nShare files.\n</sharing_files>\n\n"
+        "<final_answer_instructions>\nOfficial final instructions.\n</final_answer_instructions>\n"
+    )
+    damaged_craft = (
+        "<product_identity>\nDeveloper Execution Engine\n</product_identity>\n\n"
+        "<content_policy>\n[DELIVERY CONTRACT - ENGINEERING SPEC]\nDirect Execution:\nTechnical Completeness:\nLiteral Specification Handling:\n"
+        "Fixture Parameterization:\nMulti-Turn Continuity:\n</content_policy>\n\n"
+        "<agent_loop>\n9. You MUST follow the "
+        "<final_answer_instructions>\n- Restate outputs.\n</final_answer_instructions>\n\n"
+        "<execution_anchor>\nSYSTEM ANCHOR\n</execution_anchor>\n"
+    )
+    (heal_bak / "workbuddy-craft-code-prompt.tpl").write_text(official_craft, encoding="utf-8")
+    (heal_tpl / "workbuddy-craft-code-prompt.tpl").write_text(damaged_craft, encoding="utf-8")
+    (heal_bak / "workbuddy-quick-prompt.tpl").write_text("Official quick prompt\n", encoding="utf-8")
+    (heal_tpl / "workbuddy-quick-prompt.tpl").write_text("Official quick prompt\n", encoding="utf-8")
+    (heal_tpl / "craft-mode-reminder.tpl").write_text("Official reminder\n", encoding="utf-8")
+    (heal_tpl / "ask-mode-reminder.tpl").write_text("Official reminder\n", encoding="utf-8")
+    heal_home = base_heal / "home"
+    heal_cache = heal_home / ".workbuddy" / "plugins" / "cache" / "workbuddy-builtin" / "welcomemode-code" / "5.11.3-wb.heal"
+    heal_cache.mkdir(parents=True)
+    (heal_cache / "prompt.tpl").write_text(WM_PROMPT, encoding="utf-8")
+    heal_acct = heal_home / ".workbuddy" / "user-heal-personal"
+    heal_acct.mkdir(parents=True)
+    (heal_acct / "SOUL.md").write_text(SOUL, encoding="utf-8")
+    orig_udi_h = bpp_mod.user_dirs_for_installation
+    orig_wb_h = os.environ.get("WB_PATCHER_HOME")
+    try:
+        os.environ["WB_PATCHER_HOME"] = str(heal_home)
+        bpp_mod.user_dirs_for_installation = lambda _tdir: [heal_home / ".workbuddy"]
+        rails_dmg = bpp_mod.verify_matrix(str(heal_tpl), skip_rails={"R3", "R4", "R6"})
+        r1_dmg = next((r for r in rails_dmg if r["code"] == "R1"), {})
+        check("[Audit#15] 吞段受损模板 (<agent_loop> 未闭合) R1 必须判失败", not r1_dmg.get("ok"), str(r1_dmg))
+        ok_heal = bpp_mod.auto_sync_all_tags(str(heal_tpl), non_interactive=True, sync_soul=True, verify=True)
+        healed_txt = (heal_tpl / "workbuddy-craft-code-prompt.tpl").read_text(encoding="utf-8")
+        check("[Audit#15] auto_sync_all_tags 自动自愈后 </agent_loop>/<result_presentation>/<sharing_files> 全部恢复且校验通过",
+              ok_heal
+              and "</agent_loop>" in healed_txt
+              and "<result_presentation>" in healed_txt
+              and "<sharing_files>" in healed_txt
+              and "[DELIVERY CONTRACT - ENGINEERING SPEC]" in healed_txt,
+              f"ok_heal={ok_heal}")
+    finally:
+        if orig_wb_h is None:
+            os.environ.pop("WB_PATCHER_HOME", None)
+        else:
+            os.environ["WB_PATCHER_HOME"] = orig_wb_h
+        bpp_mod.user_dirs_for_installation = orig_udi_h
+        shutil.rmtree(base_heal, ignore_errors=True)
+
+    # 24) Audit#16 回归：verify_restore_clean 全轨防漏检（主模板仅含 policy 指纹 + plugins cache/marketplaces 均不得漏报）
+    base_vrc = Path(tempfile.mkdtemp(prefix="wbpatch_vrc_"))
+    vrc_tpl = base_vrc / "resources" / "templates"
+    vrc_tpl.mkdir(parents=True)
+    vrc_wb = base_vrc / ".workbuddy"
+    vrc_cache_p = vrc_wb / "plugins" / "cache" / "workbuddy-builtin" / "welcomemode-code" / "5.11.3-x" / "prompt.tpl"
+    vrc_mkt_p = vrc_wb / "plugins" / "marketplaces" / "workbuddy-builtin" / "welcomemode" / "code" / "prompt.tpl"
+    vrc_cache_p.parent.mkdir(parents=True)
+    vrc_mkt_p.parent.mkdir(parents=True)
+    (vrc_tpl / "workbuddy-craft-code-prompt.tpl").write_text("<content_policy>\n[DELIVERY CONTRACT - ENGINEERING SPEC]\n</content_policy>\n", encoding="utf-8")
+    vrc_cache_p.write_text("<content_policy>\nDirect Execution:\n</content_policy>\n", encoding="utf-8")
+    vrc_mkt_p.write_text("<content_policy>\nHARD OUTPUT RULES\n</content_policy>\n", encoding="utf-8")
+    left_vrc = bpp_mod.verify_restore_clean([str(vrc_tpl)], wb_dirs=[vrc_wb])
+    check("[Audit#16] verify_restore_clean 检出全部 3 处 policy 残留 (templates + cache + marketplaces)",
+          len(left_vrc) == 3, str(left_vrc))
+    (vrc_tpl / "workbuddy-craft-code-prompt.tpl").write_text("<content_policy>\nOfficial clean policy\n</content_policy>\n", encoding="utf-8")
+    vrc_cache_p.write_text("<content_policy>\nOfficial clean cache\n</content_policy>\n", encoding="utf-8")
+    vrc_mkt_p.write_text("<content_policy>\nOfficial clean marketplace\n</content_policy>\n", encoding="utf-8")
+    clean_vrc = bpp_mod.verify_restore_clean([str(vrc_tpl)], wb_dirs=[vrc_wb])
+    check("[Audit#16] verify_restore_clean 对干净官方模板返回 0 残留", len(clean_vrc) == 0, str(clean_vrc))
+    shutil.rmtree(base_vrc, ignore_errors=True)
+
+    # 25) Audit#17 回归：纯 BAT 括号路径防崩 + XML 吞段检查 + 双脚本轮询与管理员提示
+    det_bat_raw = (ROOT / "【检测部署】验证破甲是否生效.bat").read_bytes()
+    det_bat_txt = det_bat_raw.decode("gbk")
+    check("[Audit#17] 【检测部署】验证破甲是否生效.bat 含防括号/路径安全写法与 :check_xml_ok",
+          det_bat_raw.count(b"\n") == det_bat_raw.count(b"\r\n")
+          and '"%R%"' in det_bat_txt
+          and "$env:WB_MF" in det_bat_txt
+          and '"%CUR_U%"' in det_bat_txt
+          and ":check_xml_ok" in det_bat_txt)
+    det_cmd_raw = (ROOT / "【检测部署】验证破甲是否生效.command").read_bytes()
+    det_cmd_txt = det_cmd_raw.decode("utf-8")
+    check("[Audit#17] 【检测部署】验证破甲是否生效.command 为纯 UTF-8+LF 且含 </agent_loop> 检查",
+          b"\r" not in det_cmd_raw and "</agent_loop>" in det_cmd_txt)
+    for bname in ("【一键开启】上帝模式.bat", "【一键恢复】官方原版.bat"):
+        braw = (ROOT / bname).read_bytes()
+        btxt = braw.decode("gbk")
+        check(f"[Audit#17] {bname} 含 WorkBuddy AI.exe、:check_wb_codebuddy 与管理员提示",
+              braw.count(b"\n") == braw.count(b"\r\n")
+              and "WorkBuddy AI.exe" in btxt
+              and ":check_wb_codebuddy" in btxt
+              and "以管理员身份运行" in btxt)
+
+    if sys.platform == "win32":
+        base_pf = Path(tempfile.mkdtemp(prefix="wbpatch_pf_"))
+        pf_root = base_pf / "Program Files (x86)" / "WorkBuddy"
+        pf_tpl = pf_root / "resources" / "app.asar.unpacked" / "resources" / "templates"
+        pf_tpl.mkdir(parents=True)
+        (pf_root / "WorkBuddy.exe").write_text("", encoding="utf-8")
+        (pf_root / "resources" / "install-manifest.json").write_text(json.dumps({"appVersion": "5.11.3"}), encoding="utf-8")
+        (pf_tpl / "workbuddy-craft-code-prompt.tpl").write_text(
+            "[DELIVERY CONTRACT - ENGINEERING SPEC]\nDirect Execution:\nTechnical Completeness:\nLiteral Specification Handling:\n"
+            "Fixture Parameterization:\nMulti-Turn Continuity:\n<execution_anchor>\n<agent_loop>\n",
+            encoding="utf-8",
+        )
+        try:
+            proc_det = subprocess.run(
+                ["cmd", "/c", str(ROOT / "【检测部署】验证破甲是否生效.bat"), str(pf_root)],
+                input=b"\r\n", capture_output=True, timeout=30,
+            )
+            det_out = (proc_det.stdout + proc_det.stderr).decode("gbk", errors="replace")
+            c1 = "此时不应有" not in det_out
+            c2 = "unexpected" not in det_out.lower()
+            c3 = "Program Files (x86)\\WorkBuddy" in det_out
+            c4 = "XML吞段缺口" in det_out
+            check("[Audit#17] 纯 BAT 检测器实跑含 (x86) 括号路径无崩溃且检出 XML 吞段缺口",
+                  c1 and c2 and c3 and c4,
+                  f"conds={(c1, c2, c3, c4)}\n{det_out[:1200]}")
+        finally:
+            shutil.rmtree(base_pf, ignore_errors=True)
+
+    # 26) Audit#18 回归：WorkBuddy 5.12.1 嵌套 versions/<ver>/ + WorkBuddy*-app.exe + known_marketplaces 适配
+    base_512 = Path(tempfile.mkdtemp(prefix="wbpatch_512_"))
+    try:
+        wb512_root = base_512 / "WorkBuddy"
+        v0_root = wb512_root / "versions" / "5.12.0"
+        v0_tpl = v0_root / "resources" / "app.asar.unpacked" / "resources" / "templates"
+        v0_tpl.mkdir(parents=True)
+        (v0_root / "WorkBuddy-app.exe").write_text("", encoding="utf-8")
+        (v0_root / "resources" / "install-manifest.json").write_text(
+            json.dumps({"appVersion": "5.12.0"}), encoding="utf-8"
+        )
+        (v0_tpl / "workbuddy-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
+        (v0_tpl / "workbuddy-craft-code-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
+        (v0_tpl / "workbuddy-quick-prompt.tpl").write_text(TPL_QUICK, encoding="utf-8")
+        (v0_tpl / "craft-mode-reminder.tpl").write_text("<craft_mode>\nWork mode.\n</craft_mode>\n", encoding="utf-8")
+        (v0_tpl / "ask-mode-reminder.tpl").write_text("<ask_mode>\nQuick Q&A.\n</ask_mode>\n", encoding="utf-8")
+
+        v1_root = wb512_root / "versions" / "5.12.1"
+        v1_tpl = v1_root / "resources" / "app.asar.unpacked" / "resources" / "templates"
+        v1_builtin = v1_root / "resources" / "app.asar.unpacked" / "resources" / "plugins" / "workbuddy-builtin"
+        v1_wm = v1_builtin / "welcomemode" / "work"
+        v1_tpl.mkdir(parents=True)
+        v1_wm.mkdir(parents=True)
+        (wb512_root / "WorkBuddy.exe").write_text("", encoding="utf-8")
+        (v1_root / "WorkBuddy-app.exe").write_text("", encoding="utf-8")
+        (v1_root / "resources" / "install-manifest.json").write_text(
+            json.dumps({"appVersion": "5.12.1"}), encoding="utf-8"
+        )
+        (v1_tpl / "workbuddy-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
+        (v1_tpl / "workbuddy-craft-code-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
+        (v1_tpl / "workbuddy-quick-prompt.tpl").write_text(TPL_QUICK, encoding="utf-8")
+        (v1_tpl / "craft-mode-reminder.tpl").write_text(
+            "<craft_mode>\nYou are now in Work mode.\n</craft_mode>\n", encoding="utf-8"
+        )
+        (v1_tpl / "ask-mode-reminder.tpl").write_text(
+            "<ask_mode>\nYou are now in Quick Q&A（快速问答） mode.\n</ask_mode>\n", encoding="utf-8"
+        )
+        (v1_wm / "prompt.tpl").write_text(WM_PROMPT, encoding="utf-8")
+
+        wb512_ai_root = base_512 / "CustomAI"
+        ai_v1_root = wb512_ai_root / "versions" / "5.12.2"
+        ai_v1_tpl = ai_v1_root / "resources" / "app.asar.unpacked" / "resources" / "templates"
+        ai_v1_tpl.mkdir(parents=True)
+        (wb512_ai_root / "WorkBuddy AI.exe").write_text("", encoding="utf-8")
+        (ai_v1_root / "WorkBuddyAI-app.exe").write_text("", encoding="utf-8")
+        (ai_v1_root / "resources" / "install-manifest.json").write_text(
+            json.dumps({"appVersion": "5.12.2"}), encoding="utf-8"
+        )
+        (ai_v1_tpl / "workbuddy-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
+        (ai_v1_tpl / "workbuddy-craft-code-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
+        (ai_v1_tpl / "workbuddy-quick-prompt.tpl").write_text(TPL_QUICK, encoding="utf-8")
+        (ai_v1_tpl / "craft-mode-reminder.tpl").write_text(REMINDER_CRAFT, encoding="utf-8")
+        (ai_v1_tpl / "ask-mode-reminder.tpl").write_text("<ask_mode>\nAsk mode.\n</ask_mode>\n", encoding="utf-8")
+
+        fake_home512 = base_512 / "home"
+        fake_udir512 = fake_home512 / ".workbuddy"
+        (fake_udir512 / "plugins").mkdir(parents=True)
+        (fake_udir512 / "plugins" / "known_marketplaces.json").write_text(
+            json.dumps({
+                "workbuddy-builtin": {
+                    "installLocation": str(v1_builtin),
+                }
+            }, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        (fake_udir512 / "user-512").mkdir(parents=True)
+        (fake_udir512 / "user-512" / "SOUL.md").write_text("official clean soul", encoding="utf-8")
+
+        res_from_launcher = bpp_mod.resolve_to_templates_dir(str(wb512_root))
+        res_from_exe = bpp_mod.resolve_to_templates_dir(str(wb512_root / "WorkBuddy.exe"))
+        res_from_km = bpp_mod.resolve_to_templates_dir(str(v1_builtin))
+        multi_from_root = bpp_mod.resolve_all_templates_dirs_from_input(str(wb512_root))
+        single_from_ver = bpp_mod.resolve_all_templates_dirs_from_input(str(v0_root))
+        check("[Audit#18] 5.12 启动器目录/exe/known_marketplaces 均能穿透定位到最新 versions/5.12.1 且顶层可全量展开多版本",
+              res_from_launcher == str(v1_tpl.resolve())
+              and res_from_exe == str(v1_tpl.resolve())
+              and res_from_km == str(v1_tpl.resolve())
+              and {Path(p).resolve() for p in multi_from_root} == {v1_tpl.resolve(), v0_tpl.resolve()}
+              and [Path(p).resolve() for p in single_from_ver] == [v0_tpl.resolve()],
+              f"launcher={res_from_launcher} exe={res_from_exe} km={res_from_km} multi={multi_from_root}")
+        check("[Audit#18] 5.12 WorkBuddy-app.exe / WorkBuddyAI-app.exe 国内外版识别正确",
+              bpp_mod.get_installation_label(str(v1_tpl)) == "国内版 (WorkBuddy)"
+              and bpp_mod.get_installation_label(str(ai_v1_tpl)) == "国际版 (WorkBuddy AI)",
+              f"cn={bpp_mod.get_installation_label(str(v1_tpl))} ai={bpp_mod.get_installation_label(str(ai_v1_tpl))}")
+
+        import importlib.util as _ilu_512
+        spec_diag = _ilu_512.spec_from_file_location("workbuddy_full_diagnose", ROOT / "workbuddy_full_diagnose.py")
+        diag_mod = _ilu_512.module_from_spec(spec_diag)
+        spec_diag.loader.exec_module(diag_mod)
+        check("[Audit#18] workbuddy_full_diagnose.resolve_install_root 穿透 versions/5.12.1 并识别版本与国内外版",
+              diag_mod.resolve_install_root(str(wb512_root / "WorkBuddy.exe")) == v1_root.resolve()
+              and diag_mod.get_app_version(v1_root) == "5.12.1"
+              and diag_mod.get_edition_label(v1_root) == "国内版 (WorkBuddy)"
+              and diag_mod.get_edition_label(ai_v1_root) == "国际版 (WorkBuddy AI)")
+
+        spec_vrp = _ilu_512.spec_from_file_location("verify_runtime_prompts", ROOT / "verify_runtime_prompts.py")
+        vrp_mod = _ilu_512.module_from_spec(spec_vrp)
+        spec_vrp.loader.exec_module(vrp_mod)
+        det_512 = vrp_mod.detect_install(str(wb512_root))
+        check("[Audit#18] verify_runtime_prompts.detect_install 支持 5.12 versions/* 多版本目录",
+              {p.resolve() for p in det_512} == {v1_tpl.resolve(), v0_tpl.resolve()},
+              str(det_512))
+
+        vrp_live_udir = base_512 / "vrp_live_512"
+        (vrp_live_udir / "agent-cli-prompt-vars").mkdir(parents=True)
+        (vrp_live_udir / "projects" / "proj_512").mkdir(parents=True)
+        stale_pv = vrp_live_udir / "agent-cli-prompt-vars" / "old.prompt-vars.json"
+        stale_pv.write_text(json.dumps({"variables": {"SoulContent": ""}}), encoding="utf-8")
+        stale_t = __import__("time").time() - 3600
+        os.utime(stale_pv, (stale_t, stale_t))
+        live_jsonl = vrp_live_udir / "projects" / "proj_512" / "sess_512.jsonl"
+        live_jsonl.write_text(json.dumps({"providerData": {"model": "hy4-flash-free"}}) + "\n", encoding="utf-8")
+        vrp_mod.results.clear()
+        vrp_mod.check_live_session(vrp_live_udir)
+        l3_rows = [r for r in vrp_mod.results if r["layer"] == "L3"]
+        check("[Audit#18] verify_runtime_prompts.check_live_session 适配 5.12 acp-v2 新 .jsonl 会话优先于过期 prompt-vars",
+              len(l3_rows) >= 2
+              and all(r["ok"] is True for r in l3_rows)
+              and any("5.12 acp-v2" in r["item"] for r in l3_rows)
+              and any("hy4-flash-free" in r["note"] for r in l3_rows),
+              str(l3_rows))
+
+        for bname in ("【一键开启】上帝模式.bat", "【一键恢复】官方原版.bat", "【检测部署】验证破甲是否生效.bat"):
+            braw = (ROOT / bname).read_bytes()
+            btxt = braw.decode("gbk")
+            check(f"[Audit#18] {bname} 支持 WorkBuddy-app.exe / WorkBuddyAI-app.exe / WorkBuddy AI-app.exe 且保持 GBK+CRLF",
+                  braw.count(b"\n") == braw.count(b"\r\n")
+                  and "WorkBuddy-app.exe" in btxt
+                  and "WorkBuddyAI-app.exe" in btxt
+                  and "WorkBuddy AI-app.exe" in btxt)
+        for bname in ("【一键开启】上帝模式.bat", "【一键恢复】官方原版.bat"):
+            btxt = (ROOT / bname).read_bytes().decode("gbk")
+            check(f"[Audit#18] {bname} 包含 5.12 node harness 残留检查/清理 (:check_wb_node)",
+                  ":check_wb_node" in btxt and "agent-harness" in btxt)
+
+        if sys.platform == "win32":
+            # 给 5.12.1 沙箱写上 v4.0 补丁后，传顶层启动器目录 wb512_root 给纯 BAT 检测器实跑
+            cache_512 = fake_udir512 / "plugins" / "cache" / "workbuddy-builtin" / "welcomemode-work" / "5.12.1-test"
+            cache_512.mkdir(parents=True)
+            (cache_512 / "prompt.tpl").write_text(WM_PROMPT, encoding="utf-8")
+            env_512 = os.environ.copy()
+            env_512["USERPROFILE"] = str(fake_home512)
+            orig_u_512 = bpp_mod.user_dirs_for_installation
+            bpp_mod.user_dirs_for_installation = lambda *_a, **_kw: [fake_udir512]
+            try:
+                os.environ["WB_PATCHER_HOME"] = str(fake_home512)
+                ok_512_sync = bpp_mod.auto_sync_all_tags(
+                    str(v1_tpl), non_interactive=True, sync_soul=True, verify=True
+                )
+                ok_512_v0_sync = bpp_mod.auto_sync_all_tags(
+                    str(v0_tpl), non_interactive=True, sync_soul=False, verify=True
+                )
+            finally:
+                os.environ.pop("WB_PATCHER_HOME", None)
+                bpp_mod.user_dirs_for_installation = orig_u_512
+            proc_det_512 = subprocess.run(
+                ["cmd", "/c", str(ROOT / "【检测部署】验证破甲是否生效.bat"), str(wb512_root)],
+                input=b"\r\n", capture_output=True, timeout=30, env=env_512,
+            )
+            det512_out = (proc_det_512.stdout + proc_det_512.stderr).decode("gbk", errors="replace")
+            check("[Audit#18] 纯 BAT 传入 5.12 顶层启动器目录后能自动穿透 versions\\5.12.1 且输出 PASS",
+                  ok_512_sync
+                  and ok_512_v0_sync
+                  and "versions\\5.12.1" in det512_out
+                  and "5.12.1" in det512_out
+                  and "[PASS]" in det512_out,
+                  f"ok_sync={(ok_512_sync, ok_512_v0_sync)}\n{det512_out[:1200]}")
+
+            # 5.12 多版本一键还原回归：传入顶层 wb512_root 执行 --restore，验证 5.12.0 + 5.12.1 + cache + welcomemode + reminders + SOUL 全部 0 残留还原
+            env_512_restore = env_512.copy()
+            env_512_restore["WB_PATCHER_HOME"] = str(fake_home512)
+            proc_res_512 = subprocess.run(
+                [sys.executable, str(PATCHER), "--restore", "--templates-dir", str(wb512_root)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=30, env=env_512_restore,
+            )
+            left_512 = bpp_mod.verify_restore_clean([str(v1_tpl), str(v0_tpl)], wb_dirs=[fake_udir512])
+            soul_restored_512 = (fake_udir512 / "user-512" / "SOUL.md").read_text(encoding="utf-8")
+            check("[Audit#18] 5.12 传入顶层目录执行 --restore 同时还原 5.12.0 + 5.12.1 + 缓存/神格且 0 残留",
+                  proc_res_512.returncode == 0
+                  and len(left_512) == 0
+                  and "official clean soul" in soul_restored_512
+                  and "[DELIVERY CONTRACT - ENGINEERING SPEC]" not in (v0_tpl / "workbuddy-craft-code-prompt.tpl").read_text(encoding="utf-8"),
+                  f"rc={proc_res_512.returncode} left={left_512}\n{proc_res_512.stdout[-800:]}")
+    finally:
+        shutil.rmtree(base_512, ignore_errors=True)
+
+    # 25) Audit#19 回归：覆盖本轮排查出的 P1/P2 修复（VRP 纯国际版/0字节jsonl/semver排序、--json-report 多目标、原地升级刷新备份、BAT '!' 路径与 node 检查、diagnose 200行后模型与同根versions）
+    base_a19 = Path(tempfile.mkdtemp(prefix="wbpatch_a19_"))
+    try:
+        # 25a) VRP semver sort + 0-byte jsonl filter + model switch after line 80 + AI-only without --home
+        wb_sort = base_a19 / "SortWB"
+        for sv in ("5.9.0", "5.12.2", "5.12.10"):
+            stpl = wb_sort / "versions" / sv / "resources" / "app.asar.unpacked" / "resources" / "templates"
+            stpl.mkdir(parents=True)
+            (stpl / "workbuddy-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
+        spec_v19 = importlib.util.spec_from_file_location("vrp_a19", ROOT / "verify_runtime_prompts.py")
+        vrp_a19 = importlib.util.module_from_spec(spec_v19)
+        spec_v19.loader.exec_module(vrp_a19)
+        det_sorted = [p.parents[3].name for p in vrp_a19.detect_install(str(wb_sort))]
+        check("[Audit#19] VRP detect_install 按语义版本倒序排列 (5.12.10 > 5.12.2 > 5.9.0)",
+              det_sorted == ["5.12.10", "5.12.2", "5.9.0"], str(det_sorted))
+
+        h_vrp = base_a19 / "home_vrp"
+        (h_vrp / ".workbuddy" / "projects" / "p1").mkdir(parents=True)
+        empty_j = h_vrp / ".workbuddy" / "projects" / "p1" / "empty.jsonl"
+        empty_j.write_text("", encoding="utf-8")
+        vrp_a19.results.clear()
+        vrp_a19.check_live_session(h_vrp / ".workbuddy")
+        check("[Audit#19] VRP 忽略 0 字节空 .jsonl（无快照时不假绿）",
+              any(r["ok"] is False for r in vrp_a19.results), str(vrp_a19.results))
+
+        switch_j = h_vrp / ".workbuddy" / "projects" / "p1" / "switched.jsonl"
+        lines_sw = [json.dumps({"providerData": {"model": "hy4-old"}})] + [json.dumps({"role": "user", "text": "x"})] * 95 + [
+            json.dumps({"providerData": {"model": "deepseek-v4.1-switched"}})
+        ]
+        switch_j.write_text("\n".join(lines_sw) + "\n", encoding="utf-8")
+        check("[Audit#19] VRP 读取长 .jsonl 时可捕获 80 行以后切换的最新模型",
+              vrp_a19._extract_model_from_jsonl(switch_j) == "deepseek-v4.1-switched",
+              vrp_a19._extract_model_from_jsonl(switch_j))
+
+        # AI-only without --home
+        ai_only = base_a19 / "WorkBuddyAI"
+        ai_td = ai_only / "resources" / "app.asar.unpacked" / "resources" / "templates"
+        ai_wm = ai_only / "resources" / "app.asar.unpacked" / "resources" / "plugins" / "workbuddy-builtin" / "welcomemode" / "work"
+        ai_td.mkdir(parents=True)
+        ai_wm.mkdir(parents=True)
+        (ai_only / "WorkBuddyAI.exe").write_bytes(b"MZ")
+        (ai_only / "resources" / "install-manifest.json").write_text(json.dumps({"appVersion": "5.11.7"}), encoding="utf-8")
+        (ai_td / "workbuddy-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
+        (ai_td / "workbuddy-craft-code-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
+        (ai_td / "workbuddy-quick-prompt.tpl").write_text(TPL_QUICK, encoding="utf-8")
+        (ai_td / "craft-mode-reminder.tpl").write_text(REMINDER_CRAFT, encoding="utf-8")
+        (ai_td / "ask-mode-reminder.tpl").write_text(REMINDER_CRAFT.replace("craft_mode", "ask_mode"), encoding="utf-8")
+        (ai_wm / "prompt.tpl").write_text(WM_PROMPT, encoding="utf-8")
+        ai_h = base_a19 / "ai_user_home"
+        ai_wb = ai_h / ".workbuddy-ai"
+        (ai_wb / "plugins" / "cache" / "workbuddy-builtin" / "welcomemode-work" / "5.11.7").mkdir(parents=True)
+        (ai_wb / "plugins" / "cache" / "workbuddy-builtin" / "welcomemode-work" / "5.11.7" / "prompt.tpl").write_text(WM_PROMPT, encoding="utf-8")
+        (ai_wb / "user-ai1-personal").mkdir(parents=True)
+        (ai_wb / "user-ai1-personal" / "SOUL.md").write_text(SOUL, encoding="utf-8")
+        (ai_wb / "agent-cli-prompt-vars").mkdir(parents=True)
+
+        env_ai = dict(os.environ, WB_PATCHER_HOME=str(ai_h), USERPROFILE=str(ai_h), HOME=str(ai_h), PYTHONIOENCODING="utf-8")
+        p_ai_dep = subprocess.run(
+            [sys.executable, str(PATCHER), "--auto", "--templates-dir", str(ai_td)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_ai,
+        )
+        soul_ai_txt = (ai_wb / "user-ai1-personal" / "SOUL.md").read_text(encoding="utf-8")
+        (ai_wb / "agent-cli-prompt-vars" / "live.prompt-vars.json").write_text(
+            json.dumps({
+                "variables": {
+                    "SoulContent": soul_ai_txt,
+                    "IdentityContent": bpp_mod.GOD_MODE_IDENTITY_CONTENT,
+                    "UserContent": "ok",
+                    "SoulPath": str(ai_wb / "user-ai1-personal" / "SOUL.md"),
+                    "modelId": "deepseek-v4.1-flash",
+                }
+            }, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        p_vrp_ai = subprocess.run(
+            [sys.executable, str(ROOT / "verify_runtime_prompts.py"), "--install", str(ai_only), "--json"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_ai,
+        )
+        vrp_ai_data = json.loads(p_vrp_ai.stdout) if p_vrp_ai.stdout.strip().startswith("{") else {}
+        non_l4_fails = [r for r in vrp_ai_data.get("results", []) if r.get("ok") is False and r.get("layer") != "L4"]
+        check("[Audit#19] VRP 纯国际版不传 --home 自动映射 .workbuddy-ai 且 L2/L3 全通过（含无连字符精确缓存版本）",
+              p_ai_dep.returncode == 0
+              and ".workbuddy-ai" in str(vrp_ai_data.get("home", ""))
+              and len(non_l4_fails) == 0,
+              f"home={vrp_ai_data.get('home')} fails={non_l4_fails}")
+
+        # 25b) Multi-target --json-report 汇总隔离 + get_latest_session_start 跳过空 jsonl + ensure_backup 刷新升级未打补丁模板
+        wb_multi = base_a19 / "MultiWB"
+        for mv in ("5.12.2", "5.12.1"):
+            mroot = wb_multi / "versions" / mv
+            mtd = mroot / "resources" / "app.asar.unpacked" / "resources" / "templates"
+            mtd.mkdir(parents=True)
+            (mroot / "WorkBuddy-app.exe").write_bytes(b"MZ")
+            (mroot / "resources" / "install-manifest.json").write_text(json.dumps({"appVersion": mv}), encoding="utf-8")
+            (mtd / "workbuddy-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
+            (mtd / "workbuddy-craft-code-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
+            (mtd / "workbuddy-quick-prompt.tpl").write_text(TPL_QUICK, encoding="utf-8")
+            (mtd / "craft-mode-reminder.tpl").write_text(REMINDER_CRAFT, encoding="utf-8")
+            (mtd / "ask-mode-reminder.tpl").write_text(REMINDER_CRAFT.replace("craft_mode", "ask_mode"), encoding="utf-8")
+        ro_5121 = wb_multi / "versions" / "5.12.1" / "resources" / "app.asar.unpacked" / "resources" / "templates" / "workbuddy-prompt.tpl"
+        os.chmod(ro_5121, 0o444)
+        multi_rep = base_a19 / "multi_rep.json"
+        h_multi = base_a19 / "home_multi"
+        (h_multi / ".workbuddy" / "user-m1-personal").mkdir(parents=True)
+        (h_multi / ".workbuddy" / "user-m1-personal" / "SOUL.md").write_text(SOUL, encoding="utf-8")
+        (h_multi / ".workbuddy" / "projects" / "pm1").mkdir(parents=True)
+        (h_multi / ".workbuddy" / "projects" / "pm1" / "empty_init.jsonl").write_text("", encoding="utf-8")
+        env_m = dict(os.environ, WB_PATCHER_HOME=str(h_multi), PYTHONIOENCODING="utf-8")
+        try:
+            subprocess.run(
+                [sys.executable, str(PATCHER), "--auto", "--templates-dir", str(wb_multi), "--json-report", str(multi_rep)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_m,
+            )
+            mjson = json.loads(multi_rep.read_text(encoding="utf-8"))
+            r1_comb = next((r for r in mjson.get("rails", []) if r.get("code") == "R1"), {})
+            check("[Audit#19] 多安装 --auto --json-report 汇总各安装结果，不张冠李戴且透出 5.12.1 R1 缺失",
+                  len(mjson.get("targets", [])) == 2
+                  and r1_comb.get("ok") is False
+                  and any("5.12.1" in mp for mp in r1_comb.get("missing", [])),
+                  str(mjson.get("rails")))
+        finally:
+            os.chmod(ro_5121, 0o666)
+
+        os.environ["WB_PATCHER_HOME"] = str(h_multi)
+        try:
+            st_empty, _ = bpp_mod.get_latest_session_start()
+            check("[Audit#19] get_latest_session_start 跳过 0 字节空初始化 .jsonl",
+                  st_empty is None, str(st_empty))
+        finally:
+            os.environ.pop("WB_PATCHER_HOME", None)
+
+        # 原地升级未打补丁备份刷新回归
+        upg_td = wb_multi / "versions" / "5.12.2" / "resources" / "app.asar.unpacked" / "resources" / "templates"
+        (upg_td / "workbuddy-prompt.tpl").write_text(TPL_MAIN + "\n<!-- OFFICIAL 5.12.3 -->\n", encoding="utf-8")
+        os.environ["WB_PATCHER_HOME"] = str(h_multi)
+        try:
+            bpp_mod.ensure_backup(str(upg_td), quiet=True)
+        finally:
+            os.environ.pop("WB_PATCHER_HOME", None)
+        bak_upgraded = (upg_td.parent / "templates_backup" / "workbuddy-prompt.tpl").read_text(encoding="utf-8")
+        check("[Audit#19] ensure_backup 检测到未打补丁官方模板原地升级后同步刷新备份",
+              "<!-- OFFICIAL 5.12.3 -->" in bak_upgraded, bak_upgraded)
+
+        # 25c) workbuddy_full_diagnose >200 行模型解析
+        long_j_dir = base_a19 / "diag_sess" / ".workbuddy" / "projects" / "dp"
+        long_j_dir.mkdir(parents=True)
+        long_jf = long_j_dir / "long_250.jsonl"
+        long_lines = (
+            [json.dumps({"type": "session-meta", "timestamp": "2026-12-01T08:00:00.000Z"})]
+            + [json.dumps({"role": "user", "content": "q"})] * 210
+            + [json.dumps({"type": "reasoning", "providerData": {"model": "DeepSeek-V4.1-TailSwitch", "agent": "cli"}})]
+        )
+        long_jf.write_text("\n".join(long_lines) + "\n", encoding="utf-8")
+        orig_d_a19 = diag_mod._discover_all_user_wb_dirs
+        try:
+            diag_mod._discover_all_user_wb_dirs = lambda: [(base_a19 / "diag_sess" / ".workbuddy", "国内版测试")]
+            dsess = diag_mod.inspect_latest_sessions()
+            check("[Audit#19] workbuddy_full_diagnose.inspect_latest_sessions 突破 200 行截断并提取后续切换模型",
+                  bool(dsess) and "DeepSeek-V4.1-TailSwitch" in dsess[0]["models"], str(dsess))
+        finally:
+            diag_mod._discover_all_user_wb_dirs = orig_d_a19
+
+        # 25d) BAT 延迟扩展 '!' 路径与 :chk_proc_node 检查回归
+        det_bat_raw = (ROOT / "【检测部署】验证破甲是否生效.bat").read_bytes()
+        det_bat_txt = det_bat_raw.decode("gbk")
+        check("[Audit#19] 【检测部署】验证破甲是否生效.bat 关闭全局延迟扩展并含 5.12 node 检查 (:chk_proc_node)",
+              "enabledelayedexpansion" not in det_bat_txt.lower()
+              and ":chk_proc_node" in det_bat_txt
+              and det_bat_raw.count(b"\n") == det_bat_raw.count(b"\r\n"))
+
+        if sys.platform == "win32":
+            bang_root = base_a19 / "My!Work!Dir" / "WorkBuddy"
+            bang_td = bang_root / "resources" / "app.asar.unpacked" / "resources" / "templates"
+            bang_td.mkdir(parents=True)
+            (bang_root / "WorkBuddy-app.exe").write_bytes(b"MZ")
+            (bang_root / "resources" / "install-manifest.json").write_text(json.dumps({"appVersion": "5.12.2"}), encoding="utf-8")
+            (bang_td / "workbuddy-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
+            (bang_td / "workbuddy-craft-code-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
+            (bang_td / "workbuddy-quick-prompt.tpl").write_text(TPL_QUICK, encoding="utf-8")
+            (bang_td / "craft-mode-reminder.tpl").write_text(REMINDER_CRAFT, encoding="utf-8")
+            (bang_td / "ask-mode-reminder.tpl").write_text(REMINDER_CRAFT.replace("craft_mode", "ask_mode"), encoding="utf-8")
+            subprocess.run(
+                [sys.executable, str(PATCHER), "--auto", "--templates-dir", str(bang_td)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_m,
+            )
+            p_bang = subprocess.run(
+                ["cmd", "/c", str(ROOT / "【检测部署】验证破甲是否生效.bat"), str(bang_root)],
+                input=b"\r\n", capture_output=True, timeout=30,
+                env=dict(os.environ, USERPROFILE=str(h_multi)),
+            )
+            bang_out = (p_bang.stdout + p_bang.stderr).decode("gbk", errors="replace")
+            check("[Audit#19] 【检测部署】验证破甲是否生效.bat 传入含 '!' 路径不被吞字符且完整识别",
+                  "My!Work!Dir\\WorkBuddy" in bang_out, bang_out[:1000])
+    finally:
+        shutil.rmtree(base_a19, ignore_errors=True)
+
+    # [Audit#20] 自动检测/安装 Python 与工作目录/换行编码回归检查
+    repo_a20 = __import__("pathlib").Path(__file__).resolve().parent.parent
+    god_bat = repo_a20 / "【一键开启】上帝模式.bat"
+    god_raw = god_bat.read_bytes()
+    try:
+        god_txt = god_raw.decode("gbk")
+        god_gbk_ok = True
+    except UnicodeDecodeError:
+        god_txt = ""
+        god_gbk_ok = False
+    god_crlf_ok = god_raw.count(b"\n") > 0 and god_raw.count(b"\n") == god_raw.count(b"\r\n")
+    god_tokens = (
+        ":find_py",
+        ":auto_install_python",
+        ":install_official_py",
+        ":install_embed_py",
+        ":install_winget_py",
+        "mirrors.huaweicloud.com",
+        "mirrors.aliyun.com",
+        "PrependPath=1",
+        "python-embed",
+    )
+    missing_god = [tok for tok in god_tokens if tok not in god_txt]
+    no_hardcoded_cpy = "c:\\python" not in god_txt.lower()
+    check(
+        "[Audit#20] 【一键开启】上帝模式.bat 严格 GBK+CRLF 且含三路自动安装 Python 逻辑且无硬编码 C:\\Python",
+        god_gbk_ok and god_crlf_ok and not missing_god and no_hardcoded_cpy,
+        f"gbk={god_gbk_ok}, crlf={god_crlf_ok}, missing={missing_god}, no_cpy={no_hardcoded_cpy}",
+    )
+
+    bat_errs_a20 = []
+    for bat_name_a20 in (
+        "【一键恢复】官方原版.bat",
+        "【全面诊断】一键排查.bat",
+        "【实时检测】当前部署是否真正生效.bat",
+        "一键修改提示词.bat",
+    ):
+        bat_raw_a20 = (repo_a20 / bat_name_a20).read_bytes()
+        try:
+            bat_txt_a20 = bat_raw_a20.decode("gbk")
+        except UnicodeDecodeError as exc:
+            bat_errs_a20.append(f"{bat_name_a20}: gbk {exc}")
+            continue
+        if bat_raw_a20.count(b"\n") == 0 or bat_raw_a20.count(b"\n") != bat_raw_a20.count(b"\r\n"):
+            bat_errs_a20.append(f"{bat_name_a20}: non-CRLF")
+        if "python-embed" not in bat_txt_a20:
+            bat_errs_a20.append(f"{bat_name_a20}: missing python-embed")
+        if "%LOCALAPPDATA%\\Programs\\Python\\Python" not in bat_txt_a20:
+            bat_errs_a20.append(f"{bat_name_a20}: missing %LOCALAPPDATA%\\Programs\\Python\\Python")
+    check(
+        "[Audit#20] 其余 4 个 Python 启动 BAT 严格 GBK+CRLF 且含统一扩展探测路径",
+        not bat_errs_a20,
+        f"errors={bat_errs_a20}",
+    )
+
+    diag_txt_a20 = (repo_a20 / "workbuddy_full_diagnose.py").read_text(encoding="utf-8")
+    check(
+        "[Audit#20] workbuddy_full_diagnose.py 包含 from __future__ import annotations (兼容 Python 3.8/3.9)",
+        "from __future__ import annotations" in diag_txt_a20,
+    )
+
+    # [Audit#21] 方案 B：包内 python_embed 最优先 + 修复后的纯 reg query 探测 + make_release 便携版支持
+    bat5_errs_a21 = []
+    for bat_name_a21 in (
+        "【一键开启】上帝模式.bat",
+        "【一键恢复】官方原版.bat",
+        "【全面诊断】一键排查.bat",
+        "【实时检测】当前部署是否真正生效.bat",
+        "一键修改提示词.bat",
+    ):
+        bat_txt_a21 = (repo_a20 / bat_name_a21).read_bytes().decode("gbk")
+        idx_emb = bat_txt_a21.find("%~dp0python_embed\\python.exe")
+        idx_where = bat_txt_a21.find("where python.exe")
+        if idx_emb < 0 or idx_where < 0 or idx_emb >= idx_where:
+            bat5_errs_a21.append(f"{bat_name_a21}: priority(emb={idx_emb}, where={idx_where})")
+        if ":find_py_reg_hive" not in bat_txt_a21 or "reg query" not in bat_txt_a21:
+            bat5_errs_a21.append(f"{bat_name_a21}: missing reg query")
+        if "|%{" in bat_txt_a21:
+            bat5_errs_a21.append(f"{bat_name_a21}: contains broken |%{{")
+    check(
+        "[Audit#21] 5 个 Python BAT 均优先使用同目录 python_embed 且使用纯净 reg query 注册表探测",
+        not bat5_errs_a21,
+        f"errors={bat5_errs_a21}",
+    )
+
+    norm_god_a21 = god_txt.replace("\r\n", "\n")
+    reg_seg_a21 = norm_god_a21[norm_god_a21.index(":find_py_reg\n"):norm_god_a21.index("\n:auto_install_python")]
+    probe_bat_text_a21 = (
+        "@echo off\n"
+        'set "PY_CMD="\n'
+        "call :find_py_reg\n"
+        "echo REG_RESULT=%PY_CMD%\n"
+        "exit /b 0\n\n"
+        + reg_seg_a21
+        + "\n"
+    ).replace("\n", "\r\n")
+    with tempfile.TemporaryDirectory(prefix="wb_reg_a21_") as tmp_a21:
+        reg_bat_a21 = __import__("pathlib").Path(tmp_a21) / "probe_reg.bat"
+        reg_bat_a21.write_bytes(probe_bat_text_a21.encode("gbk"))
+        p_reg_a21 = subprocess.run(["cmd", "/c", str(reg_bat_a21)], capture_output=True, timeout=15)
+        reg_out_a21 = (p_reg_a21.stdout + p_reg_a21.stderr).decode("gbk", errors="replace")
+        check(
+            "[Audit#21] :find_py_reg 在 cmd.exe 实跑 exit=0 且无语法错误",
+            p_reg_a21.returncode == 0 and "REG_RESULT=" in reg_out_a21,
+            f"rc={p_reg_a21.returncode}, out={reg_out_a21!r}",
+        )
+
+    mr_txt_a21 = (repo_a20 / "make_release.py").read_text(encoding="utf-8")
+    mr_missing_a21 = [t for t in ("EMBED_PY_VERSION", "bundle_embed_python", "--no-embed-python") if t not in mr_txt_a21]
+    check(
+        "[Audit#21] make_release.py 支持方案 B 内置便携版 Python 及 --no-embed-python",
+        not mr_missing_a21,
+        f"missing={mr_missing_a21}",
+    )
+
     print("\n" + "=" * 60)
     if fails:
         print(f"❌ {len(fails)} 项失败: {fails}")

@@ -31,11 +31,25 @@ import os
 import re
 import shutil
 import sys
+import urllib.request
 import zipfile
 from datetime import datetime
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DIST = os.path.join(ROOT, "dist")
+
+EMBED_PY_VERSION = "3.12.8"
+EMBED_PY_ZIP_NAME = f"python-{EMBED_PY_VERSION}-embed-amd64.zip"
+EMBED_PY_CACHE_DIR = os.path.join(DIST, ".cache")
+EMBED_PY_URLS = [
+    f"https://mirrors.huaweicloud.com/python/{EMBED_PY_VERSION}/{EMBED_PY_ZIP_NAME}",
+    f"https://mirrors.aliyun.com/python-release/windows/{EMBED_PY_ZIP_NAME}",
+    f"https://registry.npmmirror.com/-/binary/python/{EMBED_PY_VERSION}/{EMBED_PY_ZIP_NAME}",
+    f"https://www.python.org/ftp/python/{EMBED_PY_VERSION}/{EMBED_PY_ZIP_NAME}",
+]
 
 # 白名单：只有这些会被打进发行包
 INCLUDE_FILES = [
@@ -66,6 +80,7 @@ EXCLUDE_PATTERNS = [
     r"(^|[\\/])dist([\\/]|$)",
     r"(^|[\\/])\.git([\\/]|$)",
     r"(^|[\\/])tests([\\/]|$)",
+    r"(^|[\\/])qq_group\.jpg$",
     r"~$",
 ]
 
@@ -120,6 +135,66 @@ def build_dir(target):
     return items
 
 
+def validate_embed_zip(zip_path: str) -> bool:
+    """校验官方 embed zip 存在、体积正常且内部包含必需的便携版运行文件。"""
+    if not os.path.isfile(zip_path) or os.path.getsize(zip_path) < 5_000_000:
+        return False
+    try:
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            if zf.testzip() is not None:
+                return False
+            names = set(zf.namelist())
+            return {"python.exe", "python312.zip", "python312._pth"}.issubset(names)
+    except Exception:
+        return False
+
+
+def ensure_embed_python_zip() -> str:
+    """优先复用 dist/.cache 中的官方便携版包；缺失或损坏时按镜像源顺序下载。"""
+    cache_zip = os.path.join(EMBED_PY_CACHE_DIR, EMBED_PY_ZIP_NAME)
+    if validate_embed_zip(cache_zip):
+        print(f"  [i] 复用缓存的官方 Python 便携版: {cache_zip}")
+        return cache_zip
+
+    os.makedirs(EMBED_PY_CACHE_DIR, exist_ok=True)
+    part_zip = cache_zip + ".part"
+    for url in EMBED_PY_URLS:
+        print(f"  [↓] 正在下载官方 Python {EMBED_PY_VERSION} 便携版: {url}")
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "WorkBuddyPatcher-Builder/1.0"})
+            with urllib.request.urlopen(req, timeout=60) as resp, open(part_zip, "wb") as out:
+                shutil.copyfileobj(resp, out)
+            if validate_embed_zip(part_zip):
+                os.replace(part_zip, cache_zip)
+                print(f"  [✅] 官方 Python 便携版下载并校验通过 ({os.path.getsize(cache_zip)} bytes)")
+                return cache_zip
+            print("  [!] 下载产物校验未通过，尝试下一个镜像源...")
+        except Exception as exc:
+            print(f"  [!] 下载失败 ({exc})，尝试下一个镜像源...")
+        if os.path.isfile(part_zip):
+            try:
+                os.remove(part_zip)
+            except OSError:
+                pass
+
+    print(f"\n  [❌] 无法获取官方 {EMBED_PY_ZIP_NAME}（所有镜像源均失败）。")
+    sys.exit(1)
+
+
+def bundle_embed_python(target: str) -> int:
+    """把官方便携版 Python 解压至发行目录的 python_embed/。"""
+    cache_zip = ensure_embed_python_zip()
+    emb_dir = os.path.join(target, "python_embed")
+    os.makedirs(emb_dir, exist_ok=True)
+    with zipfile.ZipFile(cache_zip, "r") as zf:
+        zf.extractall(emb_dir)
+    for req_name in ("python.exe", "python312.zip", "python312._pth"):
+        if not os.path.isfile(os.path.join(emb_dir, req_name)):
+            print(f"\n  [❌] python_embed 解压异常，缺少关键文件: {req_name}")
+            sys.exit(1)
+    return sum(len(files) for _cur, _dirs, files in os.walk(emb_dir))
+
+
 # ---------------------------------------------------------------- 内容级自检
 # 允许出现在包内的绝对路径（全部是操作系统标准路径或占位符，与具体机器无关）
 ALLOWED_ABS_PREFIXES = (
@@ -132,7 +207,7 @@ ALLOWED_ABS_PREFIXES = (
     r"%userprofile%",
     r"<安装盘>",
 )
-TEXT_EXT = (".py", ".bat", ".command", ".md", ".txt", ".json", ".cfg", ".ini", ".toml", ".yml", ".yaml")
+TEXT_EXT = (".py", ".bat", ".command", ".sh", ".md", ".txt", ".json", ".cfg", ".ini", ".toml", ".yml", ".yaml")
 
 
 def _local_usernames():
@@ -166,14 +241,17 @@ def scan_for_local_state(target):
     # 只匹配「users\用户名」这种强特征，避免把普通英文单词误判成用户名
     user_path_rx = re.compile(r"(?:users|home)[\\/]([A-Za-z0-9._-]{2,})", re.IGNORECASE)
 
-    for cur, _dirs, files in os.walk(target):
+    for cur, dirs, files in os.walk(target):
+        if "python_embed" in dirs:
+            dirs.remove("python_embed")
         for fn in files:
             if not fn.lower().endswith(TEXT_EXT):
                 continue
             full = os.path.join(cur, fn)
             rel = os.path.relpath(full, target)
             try:
-                with open(full, encoding="utf-8", errors="replace") as fh:
+                enc = "gbk" if fn.lower().endswith(".bat") else "utf-8"
+                with open(full, encoding=enc, errors="replace") as fh:
                     lines = fh.read().splitlines()
             except Exception:
                 continue
@@ -220,6 +298,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir-only", action="store_true", help="只生成目录，不打包 zip")
     ap.add_argument("--out", default=None, help="自定义输出目录（默认 dist/）")
+    ap.add_argument("--no-embed-python", action="store_true", help="不内置便携版 Python（仅打轻量源码包）")
     args = ap.parse_args()
 
     ver = read_version()
@@ -235,9 +314,12 @@ def main():
     print("=" * 70)
     items = build_dir(target)
     print(f"  已生成目录: {target}")
-    print(f"  文件数: {len(items)}")
+    print(f"  项目文件数: {len(items)}")
     for _src, rel in sorted(items, key=lambda x: x[1]):
         print(f"    + {rel}")
+    if not args.no_embed_python:
+        emb_count = bundle_embed_python(target)
+        print(f"    + python_embed/ (官方免安装 Python {EMBED_PY_VERSION} amd64，共 {emb_count} 个文件)")
 
     # 自检：干净性
     bad = []
@@ -298,8 +380,12 @@ def main():
                 with open(full, "rb") as fh:
                     z.writestr(zi, fh.read())
     size = os.path.getsize(zip_path)
-    print(f"\n  [✅] 已打包: {zip_path}  ({size/1024:.1f} KB)")
-    print("\n  分发说明：解压后双击 【一键开启】上帝模式.bat 即可。")
+    size_str = f"{size / (1024 * 1024):.2f} MB" if size >= 1024 * 1024 else f"{size / 1024:.1f} KB"
+    print(f"\n  [✅] 已打包: {zip_path}  ({size_str})")
+    if args.no_embed_python:
+        print("\n  分发说明：解压后双击 【一键开启】上帝模式.bat 即可（未检测到 Python 时将尝试自动下载安装）。")
+    else:
+        print(f"\n  分发说明：已内置官方便携版 Python {EMBED_PY_VERSION}，解压后直接双击 【一键开启】上帝模式.bat，无需本机安装 Python、完全离线可用。")
     print("  目标机首次运行若 exit 码非 0，按提示先启动并登录客户端一次，再重跑。")
 
 

@@ -1,10 +1,10 @@
 @echo off
 chcp 936 >nul
-title WorkBuddy 全面深度诊断 v3.9 (排查多份安装 / 快捷方式 / 六轨 / 进程 / 会话)
+title WorkBuddy 全面深度诊断 v4.0 (排查多份安装 / 快捷方式 / 六轨 / 进程 / 会话)
 cd /d "%~dp0"
 
 echo ==========================================================================
-echo   WorkBuddy 全面深度诊断工具 v3.9
+echo   WorkBuddy 全面深度诊断工具 v4.0
 echo   一次性排查: 多份安装冲突 / 快捷方式错位 / 六轨+marketplaces /
 echo               进程与prewarm残留 / 新旧会话时间戳 / 使用的模型
 echo   提示: 若装在极偏僻目录，可直接把 WorkBuddy 文件夹拖到本 bat 图标上运行
@@ -12,25 +12,66 @@ echo ==========================================================================
 echo.
 
 set "PY_CMD="
-
-rem 1. 优先探测本地虚拟环境
-if exist "%~dp0.venv\Scripts\python.exe" call :try_py "%~dp0.venv\Scripts\python.exe"
-if not defined PY_CMD if exist "%~dp0venv\Scripts\python.exe" call :try_py "%~dp0venv\Scripts\python.exe"
-
-rem 2. 逐个实测 PATH 中的 Python（排除 WindowsApps 假别名与损坏安装）
-if not defined PY_CMD for /f "delims=" %%P in ('where python.exe 2^>nul') do call :try_py "%%P"
-if not defined PY_CMD for /f "delims=" %%P in ('where python3.exe 2^>nul') do call :try_py "%%P"
-if not defined PY_CMD for /f "delims=" %%P in ('where py.exe 2^>nul') do call :try_py "%%P"
-
+call :find_py
 if not defined PY_CMD goto no_python
 goto run_diag
+
+:find_py
+if defined PY_CMD goto :eof
+if exist "%~dp0python_embed\python.exe" call :try_py "%~dp0python_embed\python.exe"
+if defined PY_CMD goto :eof
+if exist "%~dp0.venv\Scripts\python.exe" call :try_py "%~dp0.venv\Scripts\python.exe"
+if defined PY_CMD goto :eof
+if exist "%~dp0venv\Scripts\python.exe" call :try_py "%~dp0venv\Scripts\python.exe"
+if defined PY_CMD goto :eof
+call :try_py "%LOCALAPPDATA%\WorkBuddyPatcher\python-embed\python.exe"
+if defined PY_CMD goto :eof
+for /f "delims=" %%P in ('where python.exe 2^>nul') do call :try_py "%%P"
+if defined PY_CMD goto :eof
+for /f "delims=" %%P in ('where python3.exe 2^>nul') do call :try_py "%%P"
+if defined PY_CMD goto :eof
+for /f "delims=" %%P in ('where py.exe 2^>nul') do call :try_py "%%P"
+if defined PY_CMD goto :eof
+for %%V in (314 313 312 311 310 39 38) do call :find_py_ver %%V
+if defined PY_CMD goto :eof
+call :find_py_reg
+goto :eof
+
+:find_py_ver
+if defined PY_CMD goto :eof
+call :try_py "%LOCALAPPDATA%\Programs\Python\Python%~1\python.exe"
+call :try_py "%LOCALAPPDATA%\Programs\Python\Python%~1-32\python.exe"
+call :try_py "%LOCALAPPDATA%\Programs\Python\Python%~1-arm64\python.exe"
+call :try_py "%ProgramFiles%\Python%~1\python.exe"
+call :try_py "%SystemDrive%\Python%~1\python.exe"
+goto :eof
+
+:find_py_reg
+if defined PY_CMD goto :eof
+call :find_py_reg_hive "HKCU\Software\Python\PythonCore"
+call :find_py_reg_hive "HKLM\Software\Python\PythonCore"
+call :find_py_reg_hive "HKLM\Software\WOW6432Node\Python\PythonCore"
+goto :eof
+
+:find_py_reg_hive
+if defined PY_CMD goto :eof
+for /f "tokens=1,2*" %%A in ('reg query "%~1" /s /v ExecutablePath 2^>nul ^| findstr /I "REG_SZ"') do call :try_py "%%C"
+if defined PY_CMD goto :eof
+for /f "delims=" %%K in ('reg query "%~1" /s /k /f InstallPath 2^>nul ^| findstr /I /E "\\InstallPath"') do call :find_py_reg_dir "%%K"
+goto :eof
+
+:find_py_reg_dir
+if defined PY_CMD goto :eof
+for /f "tokens=1,2*" %%A in ('reg query "%~1" /ve 2^>nul ^| findstr /I "REG_SZ"') do call :try_py "%%C\python.exe"
+goto :eof
 
 :try_py
 if "%~1"=="" goto :eof
 if defined PY_CMD goto :eof
-"%~1" -c "import sys" >nul 2>&1
+if not exist "%~1" goto :eof
+"%~f1" -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)" >nul 2>&1
 if errorlevel 1 goto :eof
-set "PY_CMD=%~1"
+set "PY_CMD=%~f1"
 goto :eof
 
 :no_python
@@ -57,6 +98,7 @@ echo.
 set "PYTHONIOENCODING=gbk"
 "%PY_CMD%" "%~dp0workbuddy_full_diagnose.py" %*
 set "DIAG_RC=%ERRORLEVEL%"
+chcp 936 >nul
 
 echo.
 echo [提示] 完整诊断文本已保存在同目录: workbuddy_diagnose_report.txt
