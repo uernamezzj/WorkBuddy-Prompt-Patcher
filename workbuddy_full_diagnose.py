@@ -67,6 +67,41 @@ def read_text_safe(path: Path) -> str:
         return ""
 
 
+def _safe_is_dir(p) -> bool:
+    try:
+        return p.is_dir() if hasattr(p, "is_dir") else os.path.isdir(p)
+    except OSError:
+        return False
+
+
+def _safe_is_file(p) -> bool:
+    try:
+        return p.is_file() if hasattr(p, "is_file") else os.path.isfile(p)
+    except OSError:
+        return False
+
+
+def _safe_exists(p) -> bool:
+    try:
+        return p.exists() if hasattr(p, "exists") else os.path.exists(p)
+    except OSError:
+        return False
+
+
+def _safe_iterdir(p) -> list[Path]:
+    try:
+        return list(Path(p).iterdir())
+    except OSError:
+        return []
+
+
+def _safe_resolve(p: Path) -> Path:
+    try:
+        return p.resolve()
+    except OSError:
+        return p
+
+
 def fmt_ts(ts: float) -> str:
     if not ts:
         return "未知"
@@ -120,11 +155,11 @@ def _version_sort_key(name: str):
 
 def _iter_versioned_dirs(base_dir: Path) -> list[Path]:
     vdir = base_dir / "versions"
-    if not vdir.is_dir():
+    if not _safe_is_dir(vdir):
         return []
     try:
         return sorted(
-            (e for e in vdir.iterdir() if e.is_dir()),
+            (e for e in _safe_iterdir(vdir) if _safe_is_dir(e)),
             key=lambda e: _version_sort_key(e.name),
             reverse=True,
         )
@@ -140,28 +175,28 @@ def resolve_install_root(cand) -> Path | None:
         p = Path(str(cand).strip().strip('"'))
     except Exception:
         return None
-    if not p.exists():
+    if not _safe_exists(p):
         return None
-    if p.is_file():
+    if _safe_is_file(p):
         p = p.parent
 
     # 1. 如果本身就是安装根目录
-    if (p / "resources" / "app.asar.unpacked" / "resources" / "templates").is_dir():
-        return p.resolve()
+    if _safe_is_dir(p / "resources" / "app.asar.unpacked" / "resources" / "templates"):
+        return _safe_resolve(p)
     # 1b. 5.12+ 嵌套版本布局 (<root>/versions/<ver>/resources/app.asar.unpacked/resources/templates)
     for v_sub in _iter_versioned_dirs(p):
-        if (v_sub / "resources" / "app.asar.unpacked" / "resources" / "templates").is_dir():
-            return v_sub.resolve()
+        if _safe_is_dir(v_sub / "resources" / "app.asar.unpacked" / "resources" / "templates"):
+            return _safe_resolve(v_sub)
     # 2. 向上回溯最多 6 层寻找包含 resources/app.asar.unpacked/resources/templates 的根
     cur = p
     for _ in range(6):
-        if (cur / "resources" / "app.asar.unpacked" / "resources" / "templates").is_dir():
-            return cur.resolve()
+        if _safe_is_dir(cur / "resources" / "app.asar.unpacked" / "resources" / "templates"):
+            return _safe_resolve(cur)
         # macOS .app
-        if cur.suffix.lower() == ".app" and (
+        if cur.suffix.lower() == ".app" and _safe_is_dir(
             cur / "Contents" / "Resources" / "app.asar.unpacked" / "resources" / "templates"
-        ).is_dir():
-            return cur.resolve()
+        ):
+            return _safe_resolve(cur)
         if cur.parent == cur:
             break
         cur = cur.parent
@@ -177,7 +212,7 @@ def templates_dir_of(root: Path) -> Path:
 def get_app_version(root: Path) -> str:
     # Windows: <root>/resources/install-manifest.json
     man = root / "resources" / "install-manifest.json"
-    if man.is_file():
+    if _safe_is_file(man):
         try:
             v = json.loads(read_text_safe(man)).get("appVersion", "")
             if v:
@@ -187,7 +222,7 @@ def get_app_version(root: Path) -> str:
     # macOS: Info.plist
     if sys.platform == "darwin" and root.suffix.lower() == ".app":
         plist = root / "Contents" / "Info.plist"
-        if plist.is_file():
+        if _safe_is_file(plist):
             try:
                 v = subprocess.check_output(
                     ["/usr/libexec/PlistBuddy", "-c", "Print :CFBundleShortVersionString", str(plist)],
@@ -201,20 +236,20 @@ def get_app_version(root: Path) -> str:
 
 
 def get_edition_label(root: Path) -> str:
-    if root and root.is_dir():
+    if root and _safe_is_dir(root):
         roots_to_check = [root]
         if root.parent and root.parent.name.lower() == "versions" and root.parent.parent:
             roots_to_check.append(root.parent.parent)
         for r in roots_to_check:
             for ai_exe in AI_EXE_NAMES:
-                if (r / ai_exe).is_file():
+                if _safe_is_file(r / ai_exe):
                     return "国际版 (WorkBuddy AI)"
         for r in roots_to_check:
             for cn_exe in CN_EXE_NAMES:
-                if (r / cn_exe).is_file():
+                if _safe_is_file(r / cn_exe):
                     return "国内版 (WorkBuddy)"
         plist = root / "Contents" / "Info.plist"
-        if plist.is_file():
+        if _safe_is_file(plist):
             try:
                 import plistlib
                 with plist.open("rb") as pf:
@@ -233,7 +268,7 @@ def get_edition_label(root: Path) -> str:
             root / "resources" / "app.asar.unpacked" / "package.json",
             root / "Contents" / "Resources" / "app.asar.unpacked" / "package.json",
         ):
-            if mf.is_file():
+            if _safe_is_file(mf):
                 try:
                     data = json.loads(read_text_safe(mf))
                     meta = " ".join(str(data.get(k, "")) for k in (
@@ -509,7 +544,7 @@ def discover_all_installations(procs, shortcuts, extra_args):
         Path(os.environ.get("LOCALAPPDATA", "")) / "WorkBuddyPatcher" / "patcher_config.json",
     ]
     for cfg in cfg_candidates:
-        if cfg.is_file():
+        if _safe_is_file(cfg):
             try:
                 d = json.loads(read_text_safe(cfg))
                 for k in ("templates_dirs", "templates_dir"):
@@ -539,44 +574,47 @@ def discover_all_installations(procs, shortcuts, extra_args):
         tpl_rel = os.path.join("resources", "app.asar.unpacked", "resources", "templates")
         for drive_ch in "CDEFGHIJKLMNOPQRSTUVWXYZ":
             drv = f"{drive_ch}:\\"
-            if not os.path.exists(drv):
+            if not _safe_exists(drv):
                 continue
             users_dir = os.path.join(drv, "Users")
-            if os.path.isdir(users_dir):
-                for u in glob.glob(os.path.join(users_dir, "*")):
-                    for sub_u in (
-                        os.path.join(u, "AppData", "Local", "Programs"),
-                        os.path.join(u, "AppData", "Local"),
-                        os.path.join(u, "AppData", "Roaming"),
-                    ):
-                        if os.path.isdir(sub_u):
-                            common_bases.append(sub_u)
+            if _safe_is_dir(users_dir):
+                try:
+                    for u in glob.glob(os.path.join(users_dir, "*")):
+                        for sub_u in (
+                            os.path.join(u, "AppData", "Local", "Programs"),
+                            os.path.join(u, "AppData", "Local"),
+                            os.path.join(u, "AppData", "Roaming"),
+                        ):
+                            if _safe_is_dir(sub_u):
+                                common_bases.append(sub_u)
+                except OSError:
+                    pass
             try:
                 with os.scandir(drv) as dit:
                     for d1 in dit:
-                        if not d1.is_dir() or d1.name.lower() in skip_top or d1.name.startswith("."):
+                        if not _safe_is_dir(d1) or d1.name.lower() in skip_top or d1.name.startswith("."):
                             continue
                         common_bases.append(d1.path)
-                        if os.path.isdir(os.path.join(d1.path, tpl_rel)):
+                        if _safe_is_dir(os.path.join(d1.path, tpl_rel)):
                             candidates.append(("磁盘扫描", d1.path))
-                            if os.path.isdir(os.path.join(d1.path, "versions")):
+                            if _safe_is_dir(os.path.join(d1.path, "versions")):
                                 for vs in _iter_versioned_dirs(Path(d1.path)):
                                     candidates.append(("磁盘扫描", str(vs)))
                             continue
-                        if os.path.isdir(os.path.join(d1.path, "versions")):
+                        if _safe_is_dir(os.path.join(d1.path, "versions")):
                             for vs in _iter_versioned_dirs(Path(d1.path)):
-                                if (vs / tpl_rel).is_dir():
+                                if _safe_is_dir(vs / tpl_rel):
                                     candidates.append(("磁盘扫描", str(vs)))
                         try:
                             with os.scandir(d1.path) as d2it:
                                 for d2 in d2it:
-                                    if not d2.is_dir() or d2.name.lower() in skip_top or d2.name.startswith("."):
+                                    if not _safe_is_dir(d2) or d2.name.lower() in skip_top or d2.name.startswith("."):
                                         continue
-                                    if os.path.isdir(os.path.join(d2.path, tpl_rel)):
+                                    if _safe_is_dir(os.path.join(d2.path, tpl_rel)):
                                         candidates.append(("磁盘扫描", d2.path))
-                                    if os.path.isdir(os.path.join(d2.path, "versions")):
+                                    if _safe_is_dir(os.path.join(d2.path, "versions")):
                                         for vs in _iter_versioned_dirs(Path(d2.path)):
-                                            if (vs / tpl_rel).is_dir():
+                                            if _safe_is_dir(vs / tpl_rel):
                                                 candidates.append(("磁盘扫描", str(vs)))
                                     if any(k in d1.name.lower() or k in d2.name.lower() for k in (
                                         "soft", "prog", "app", "tool", "ai", "dev", "work", "软件", "程序", "工具", "办公", "开发"
@@ -589,7 +627,7 @@ def discover_all_installations(procs, shortcuts, extra_args):
 
         seen_base = set()
         for base in common_bases:
-            if not base or not os.path.isdir(base):
+            if not base or not _safe_is_dir(base):
                 continue
             bkey = base.lower()
             if bkey in seen_base:
@@ -600,13 +638,13 @@ def discover_all_installations(procs, shortcuts, extra_args):
             try:
                 with os.scandir(base) as it:
                     for entry in it:
-                        if entry.is_dir() and "workbuddy" in entry.name.lower():
+                        if _safe_is_dir(entry) and "workbuddy" in entry.name.lower():
                             candidates.append(("磁盘扫描", entry.path))
             except Exception:
                 pass
     else:
         for app_dir in ("/Applications", str(Path.home() / "Applications")):
-            if os.path.isdir(app_dir):
+            if _safe_is_dir(app_dir):
                 for p in glob.glob(os.path.join(app_dir, "*WorkBuddy*.app")):
                     candidates.append(("Applications扫描", p))
 
@@ -615,16 +653,13 @@ def discover_all_installations(procs, shortcuts, extra_args):
     if sys.platform == "win32":
         for drv_c in "CDEFGHIJKLMNOPQRSTUVWXYZ":
             u_dir = Path(f"{drv_c}:\\") / "Users"
-            if u_dir.is_dir():
-                try:
-                    for u_sub in u_dir.iterdir():
-                        if u_sub.is_dir():
-                            km_roots.extend([u_sub / ".workbuddy", u_sub / ".workbuddy-ai", u_sub / ".workbuddy-cn"])
-                except Exception:
-                    pass
+            if _safe_is_dir(u_dir):
+                for u_sub in _safe_iterdir(u_dir):
+                    if _safe_is_dir(u_sub):
+                        km_roots.extend([u_sub / ".workbuddy", u_sub / ".workbuddy-ai", u_sub / ".workbuddy-cn"])
     for kr in km_roots:
         km_file = kr / "plugins" / "known_marketplaces.json"
-        if km_file.is_file():
+        if _safe_is_file(km_file):
             try:
                 km_data = json.loads(read_text_safe(km_file))
                 if isinstance(km_data, dict):
@@ -764,19 +799,16 @@ def _discover_all_user_wb_dirs():
     if sys.platform == "win32":
         for drv_c in "CDEFGHIJKLMNOPQRSTUVWXYZ":
             u_root = Path(f"{drv_c}:\\") / "Users"
-            if not u_root.is_dir():
+            if not _safe_is_dir(u_root):
                 continue
-            try:
-                for u_sub in u_root.iterdir():
-                    if u_sub.is_dir():
-                        cands.append((u_sub / ".workbuddy", f"国内版用户目录 ({u_sub.name}/.workbuddy)"))
-                        cands.append((u_sub / ".workbuddy-ai", f"国际版用户目录 ({u_sub.name}/.workbuddy-ai)"))
-            except Exception:
-                pass
+            for u_sub in _safe_iterdir(u_root):
+                if _safe_is_dir(u_sub):
+                    cands.append((u_sub / ".workbuddy", f"国内版用户目录 ({u_sub.name}/.workbuddy)"))
+                    cands.append((u_sub / ".workbuddy-ai", f"国际版用户目录 ({u_sub.name}/.workbuddy-ai)"))
     out_list, seen = [], set()
     for d, lbl in cands:
         try:
-            if d.is_dir():
+            if _safe_is_dir(d):
                 rk = str(d.resolve()).lower()
                 if rk not in seen:
                     seen.add(rk)
@@ -799,13 +831,17 @@ def check_user_dirs(app_versions_map):
 
         # R4A: plugins/cache/workbuddy-builtin/welcomemode-*/*/prompt.tpl
         cbase = udir / "plugins" / "cache" / "workbuddy-builtin"
-        if cbase.is_dir():
-            for wm in sorted(cbase.glob("welcomemode-*")):
-                if not wm.is_dir():
+        if _safe_is_dir(cbase):
+            try:
+                wm_list = sorted(cbase.glob("welcomemode-*"))
+            except OSError:
+                wm_list = []
+            for wm in wm_list:
+                if not _safe_is_dir(wm):
                     continue
-                for ver_dir in sorted(wm.iterdir()):
+                for ver_dir in sorted(_safe_iterdir(wm)):
                     pt = ver_dir / "prompt.tpl"
-                    if pt.is_file():
+                    if _safe_is_file(pt):
                         txt = read_text_safe(pt)
                         hits = count_fingerprints(txt)
                         ok = hits == 7
@@ -823,8 +859,12 @@ def check_user_dirs(app_versions_map):
 
         # R4B: plugins/marketplaces/workbuddy-builtin/welcomemode/*/prompt.tpl
         mbase = udir / "plugins" / "marketplaces" / "workbuddy-builtin" / "welcomemode"
-        if mbase.is_dir():
-            for p in sorted(mbase.glob("*/prompt.tpl")):
+        if _safe_is_dir(mbase):
+            try:
+                mp_list = sorted(mbase.glob("*/prompt.tpl"))
+            except OSError:
+                mp_list = []
+            for p in mp_list:
                 txt = read_text_safe(p)
                 hits = count_fingerprints(txt)
                 ok = hits == 7
@@ -841,8 +881,12 @@ def check_user_dirs(app_versions_map):
 
         # R6: 账号级 SOUL.md (user-* 账号目录，与 --verify / .bat / .command 口径严格一致)
         soul_paths = []
-        for sub in sorted(udir.glob("user-*")):
-            if sub.is_dir() and (sub / "SOUL.md").is_file():
+        try:
+            user_subs = sorted(udir.glob("user-*"))
+        except OSError:
+            user_subs = []
+        for sub in user_subs:
+            if _safe_is_dir(sub) and _safe_is_file(sub / "SOUL.md"):
                 soul_paths.append((sub.name, sub / "SOUL.md"))
         for sname, sp in soul_paths:
             txt = read_text_safe(sp)
@@ -874,9 +918,13 @@ def inspect_latest_sessions():
     for udir, _lbl in _discover_all_user_wb_dirs():
         dname = udir.name
         pdir = udir / "projects"
-        if not pdir.is_dir():
+        if not _safe_is_dir(pdir):
             continue
-        for jf in pdir.rglob("*.jsonl"):
+        try:
+            jfiles = list(pdir.rglob("*.jsonl"))
+        except OSError:
+            jfiles = []
+        for jf in jfiles:
             try:
                 st = jf.stat()
                 if st.st_size < 50:

@@ -1155,6 +1155,47 @@ def main():
         f"missing={mr_missing_a21}",
     )
 
+    # [Audit#22] 受限盘符 (如 M:\Users 抛出 WinError 5 PermissionError) 防崩溃回归
+    from unittest.mock import patch as _mock_patch
+    _orig_is_dir = Path.is_dir
+    _orig_is_file = Path.is_file
+    _orig_exists = Path.exists
+    _orig_iterdir = Path.iterdir
+
+    def _guard_m(fn):
+        def _wrapped(self, *args, **kwargs):
+            s = str(self).lower()
+            if s.startswith("m:"):
+                raise PermissionError(13, "拒绝访问", str(self))
+            return fn(self, *args, **kwargs)
+        return _wrapped
+
+    orig_save_tdirs = bpp_mod.save_templates_dirs
+    try:
+        bpp_mod.save_templates_dirs = lambda _dirs: None
+        with _mock_patch.object(Path, "is_dir", _guard_m(_orig_is_dir)), \
+             _mock_patch.object(Path, "is_file", _guard_m(_orig_is_file)), \
+             _mock_patch.object(Path, "exists", _guard_m(_orig_exists)), \
+             _mock_patch.object(Path, "iterdir", _guard_m(_orig_iterdir)):
+            tdirs_a22 = bpp_mod.find_all_templates_dirs()
+            udirs_a22 = bpp_mod.get_workbuddy_user_dirs()
+            diag_inst_a22 = diag_mod.discover_all_installations([], [], [])
+            diag_udirs_a22 = diag_mod._discover_all_user_wb_dirs()
+        check(
+            "[Audit#22] 模拟 M:\\Users WinError 5 拒绝访问时主脚本与诊断脚本均安全跳过不崩溃",
+            isinstance(tdirs_a22, list) and isinstance(udirs_a22, list)
+            and isinstance(diag_inst_a22, list) and isinstance(diag_udirs_a22, list),
+            f"types={(type(tdirs_a22), type(udirs_a22), type(diag_inst_a22), type(diag_udirs_a22))}",
+        )
+    except Exception as exc_a22:
+        check(
+            "[Audit#22] 模拟 M:\\Users WinError 5 拒绝访问时主脚本与诊断脚本均安全跳过不崩溃",
+            False,
+            f"raised {type(exc_a22).__name__}: {exc_a22}",
+        )
+    finally:
+        bpp_mod.save_templates_dirs = orig_save_tdirs
+
     print("\n" + "=" * 60)
     if fails:
         print(f"❌ {len(fails)} 项失败: {fails}")

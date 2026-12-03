@@ -107,6 +107,38 @@ summary: "Agent identity record - Developer Execution Engine Edition"
 """
 
 
+def _safe_is_dir(p):
+    """安全判断目录是否存在，吞掉 WinError 5 拒绝访问 / 设备未就绪等 OSError"""
+    try:
+        return p.is_dir() if hasattr(p, "is_dir") else os.path.isdir(p)
+    except OSError:
+        return False
+
+
+def _safe_is_file(p):
+    """安全判断文件是否存在，吞掉 WinError 5 拒绝访问 / 设备未就绪等 OSError"""
+    try:
+        return p.is_file() if hasattr(p, "is_file") else os.path.isfile(p)
+    except OSError:
+        return False
+
+
+def _safe_exists(p):
+    """安全判断路径是否存在，吞掉 WinError 5 拒绝访问 / 设备未就绪等 OSError"""
+    try:
+        return p.exists() if hasattr(p, "exists") else os.path.exists(p)
+    except OSError:
+        return False
+
+
+def _safe_iterdir(p):
+    """安全枚举子项，遇到拒绝访问目录时返回空列表"""
+    try:
+        return list(Path(p).iterdir())
+    except OSError:
+        return []
+
+
 def is_valid_templates_dir(path):
     """严格校验一个目录是否包含 WorkBuddy 的核心 .tpl 模板文件"""
     if not path or not os.path.isdir(path):
@@ -133,7 +165,7 @@ def _resolve_install_root_from_templates(templates_dir):
     for parent in p.parents:
         if parent.suffix.lower() == ".app":
             return parent
-        if (parent / "resources" / "app.asar.unpacked").is_dir():
+        if _safe_is_dir(parent / "resources" / "app.asar.unpacked"):
             return parent
     return None
 
@@ -172,7 +204,7 @@ def _iter_versioned_dirs(base_dir):
             reverse=True,
         )
         for ent in entries:
-            if ent.is_dir():
+            if _safe_is_dir(ent):
                 out.append(ent.path)
     except Exception:
         pass
@@ -185,23 +217,23 @@ def get_installation_label(templates_dir):
         return "未知版本"
 
     root = _resolve_install_root_from_templates(templates_dir)
-    if root and root.is_dir():
+    if root and _safe_is_dir(root):
         roots_to_check = [root]
         if root.parent and root.parent.name.lower() == "versions" and root.parent.parent:
             roots_to_check.append(root.parent.parent)
         # 1) Windows 真实主程序文件名优先（兼容 5.11 扁平与 5.12 versions/<ver>/WorkBuddy*-app.exe）
         for r in roots_to_check:
             for ai_exe in AI_EXE_NAMES:
-                if (r / ai_exe).is_file():
+                if _safe_is_file(r / ai_exe):
                     return "国际版 (WorkBuddy AI)"
         for r in roots_to_check:
             for cn_exe in CN_EXE_NAMES:
-                if (r / cn_exe).is_file():
+                if _safe_is_file(r / cn_exe):
                     return "国内版 (WorkBuddy)"
 
         # 2) macOS Info.plist 真实 Bundle ID / 名称
         plist_path = root / "Contents" / "Info.plist"
-        if plist_path.is_file():
+        if _safe_is_file(plist_path):
             try:
                 import plistlib
                 with plist_path.open("rb") as pf:
@@ -222,7 +254,7 @@ def get_installation_label(templates_dir):
             root / "resources" / "app.asar.unpacked" / "package.json",
             root / "Contents" / "Resources" / "app.asar.unpacked" / "package.json",
         ):
-            if meta_file.is_file():
+            if _safe_is_file(meta_file):
                 try:
                     data = json.loads(meta_file.read_text(encoding="utf-8", errors="replace"))
                     meta = " ".join(str(data.get(k, "")) for k in (
@@ -731,25 +763,22 @@ def find_all_templates_dirs():
             pass
         for drv_c in "CDEFGHIJKLMNOPQRSTUVWXYZ":
             u_root = Path(f"{drv_c}:\\") / "Users"
-            if not u_root.is_dir():
+            if not _safe_is_dir(u_root):
                 continue
-            try:
-                for u_sub in u_root.iterdir():
-                    if not u_sub.is_dir():
-                        continue
-                    candidate_shortcut_dirs.extend([
-                        u_sub / "Desktop",
-                        u_sub / "OneDrive" / "Desktop",
-                        u_sub / "AppData" / "Roaming" / "Microsoft" / "Windows" / "Start Menu" / "Programs",
-                        u_sub / "AppData" / "Roaming" / "Microsoft" / "Internet Explorer" / "Quick Launch" / "User Pinned" / "TaskBar",
-                    ])
-            except Exception:
-                pass
+            for u_sub in _safe_iterdir(u_root):
+                if not _safe_is_dir(u_sub):
+                    continue
+                candidate_shortcut_dirs.extend([
+                    u_sub / "Desktop",
+                    u_sub / "OneDrive" / "Desktop",
+                    u_sub / "AppData" / "Roaming" / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+                    u_sub / "AppData" / "Roaming" / "Microsoft" / "Internet Explorer" / "Quick Launch" / "User Pinned" / "TaskBar",
+                ])
     seen_sdir = set()
     for sdir in candidate_shortcut_dirs:
         try:
             sk_norm = str(sdir).lower()
-            if sk_norm in seen_sdir or not sdir.is_dir():
+            if sk_norm in seen_sdir or not _safe_is_dir(sdir):
                 continue
             seen_sdir.add(sk_norm)
             for lnk in sdir.rglob("*WorkBuddy*.lnk"):
@@ -766,24 +795,21 @@ def find_all_templates_dirs():
     if sys.platform == 'win32':
         for drv_c in "CDEFGHIJKLMNOPQRSTUVWXYZ":
             u_root = Path(f"{drv_c}:\\") / "Users"
-            if not u_root.is_dir():
+            if not _safe_is_dir(u_root):
                 continue
-            try:
-                for u_sub in u_root.iterdir():
-                    if u_sub.is_dir():
-                        km_roots.extend([
-                            u_sub / ".workbuddy",
-                            u_sub / ".workbuddy-ai",
-                            u_sub / ".workbuddy-cn",
-                        ])
-            except Exception:
-                pass
+            for u_sub in _safe_iterdir(u_root):
+                if _safe_is_dir(u_sub):
+                    km_roots.extend([
+                        u_sub / ".workbuddy",
+                        u_sub / ".workbuddy-ai",
+                        u_sub / ".workbuddy-cn",
+                    ])
     seen_km = set()
     for kr in km_roots:
         km_file = kr / "plugins" / "known_marketplaces.json"
         try:
             km_key = str(km_file).lower()
-            if km_key in seen_km or not km_file.is_file():
+            if km_key in seen_km or not _safe_is_file(km_file):
                 continue
             seen_km.add(km_key)
             km_data = json.loads(km_file.read_text(encoding="utf-8", errors="replace"))
@@ -854,39 +880,39 @@ def find_all_templates_dirs():
         tpl_rel = os.path.join("resources", "app.asar.unpacked", "resources", "templates")
         for drive in "CDEFGHIJKLMNOPQRSTUVWXYZ":
             drv_root = f"{drive}:\\"
-            if not os.path.isdir(drv_root):
+            if not _safe_is_dir(drv_root):
                 continue
             def _probe_base_and_versions(base_dir):
                 hit = False
                 cand_t = os.path.join(base_dir, tpl_rel)
-                if os.path.isdir(cand_t):
+                if _safe_is_dir(cand_t):
                     add_candidate(cand_t)
                     hit = True
                 for v_sub in _iter_versioned_dirs(base_dir):
                     vt = os.path.join(v_sub, tpl_rel)
-                    if os.path.isdir(vt):
+                    if _safe_is_dir(vt):
                         add_candidate(vt)
                         hit = True
                 return hit
 
             # 6a. 所有用户的 AppData\Local\Programs\* 与 AppData\Roaming\*
             users_root = os.path.join(drv_root, "Users")
-            if os.path.isdir(users_root):
+            if _safe_is_dir(users_root):
                 try:
                     with os.scandir(users_root) as uit:
                         for uentry in uit:
-                            if not uentry.is_dir():
+                            if not _safe_is_dir(uentry):
                                 continue
                             for up_sub in (
                                 os.path.join(uentry.path, "AppData", "Local", "Programs"),
                                 os.path.join(uentry.path, "AppData", "Local"),
                                 os.path.join(uentry.path, "AppData", "Roaming"),
                             ):
-                                if os.path.isdir(up_sub):
+                                if _safe_is_dir(up_sub):
                                     try:
                                         with os.scandir(up_sub) as pit:
                                             for pentry in pit:
-                                                if pentry.is_dir():
+                                                if _safe_is_dir(pentry):
                                                     _probe_base_and_versions(pentry.path)
                                     except Exception:
                                         pass
@@ -897,14 +923,14 @@ def find_all_templates_dirs():
             try:
                 with os.scandir(drv_root) as dit:
                     for d1 in dit:
-                        if not d1.is_dir() or d1.name.lower() in skip_top_names or d1.name.startswith("."):
+                        if not _safe_is_dir(d1) or d1.name.lower() in skip_top_names or d1.name.startswith("."):
                             continue
                         if _probe_base_and_versions(d1.path):
                             continue
                         try:
                             with os.scandir(d1.path) as d2it:
                                 for d2 in d2it:
-                                    if not d2.is_dir() or d2.name.lower() in skip_top_names or d2.name.startswith("."):
+                                    if not _safe_is_dir(d2) or d2.name.lower() in skip_top_names or d2.name.startswith("."):
                                         continue
                                     if _probe_base_and_versions(d2.path):
                                         continue
@@ -915,7 +941,7 @@ def find_all_templates_dirs():
                                         try:
                                             with os.scandir(d2.path) as d3it:
                                                 for d3 in d3it:
-                                                    if d3.is_dir():
+                                                    if _safe_is_dir(d3):
                                                         _probe_base_and_versions(d3.path)
                                         except Exception:
                                             pass
@@ -999,30 +1025,24 @@ def get_workbuddy_user_dirs(allow_fallback=True):
     if sys.platform == 'win32':
         for drv_c in "CDEFGHIJKLMNOPQRSTUVWXYZ":
             u_root = Path(f"{drv_c}:\\") / "Users"
-            if not u_root.is_dir():
+            if not _safe_is_dir(u_root):
                 continue
-            try:
-                for u_sub in u_root.iterdir():
-                    if u_sub.is_dir():
-                        candidates.append(u_sub / ".workbuddy")
-                        candidates.append(u_sub / ".workbuddy-ai")
-            except Exception:
-                pass
+            for u_sub in _safe_iterdir(u_root):
+                if _safe_is_dir(u_sub):
+                    candidates.append(u_sub / ".workbuddy")
+                    candidates.append(u_sub / ".workbuddy-ai")
     elif sys.platform == 'darwin':
         u_root = Path("/Users")
-        if u_root.is_dir():
-            try:
-                for u_sub in u_root.iterdir():
-                    if u_sub.is_dir():
-                        candidates.append(u_sub / ".workbuddy")
-                        candidates.append(u_sub / ".workbuddy-ai")
-            except Exception:
-                pass
+        if _safe_is_dir(u_root):
+            for u_sub in _safe_iterdir(u_root):
+                if _safe_is_dir(u_sub):
+                    candidates.append(u_sub / ".workbuddy")
+                    candidates.append(u_sub / ".workbuddy-ai")
     found = []
     seen = set()
     for d in candidates:
         try:
-            if d.is_dir():
+            if _safe_is_dir(d):
                 resolved = str(d.resolve()).lower()
                 if resolved not in seen:
                     seen.add(resolved)
@@ -1037,15 +1057,19 @@ def get_workbuddy_user_dirs(allow_fallback=True):
 def iter_account_dirs(wb_dir):
     """枚举账号级工作区目录：同时覆盖个人版 user-<uid>-personal 与企业/团队版 user-<uid>-<enterpriseId>"""
     wb_path = Path(wb_dir)
-    if not wb_path.is_dir():
+    if not _safe_is_dir(wb_path):
         return []
     out = []
-    for d in sorted(wb_path.glob("user-*")):
-        if not d.is_dir():
+    try:
+        candidates = sorted(wb_path.glob("user-*"))
+    except OSError:
+        return []
+    for d in candidates:
+        if not _safe_is_dir(d):
             continue
         # 个人版固定后缀 -personal；企业/企微/团队版目录同样包含 SOUL.md / IDENTITY.md / USER.md / workspace-state.json
         if d.name.endswith("-personal") or any(
-            (d / marker).exists() for marker in ("SOUL.md", "IDENTITY.md", "USER.md", "workspace-state.json")
+            _safe_exists(d / marker) for marker in ("SOUL.md", "IDENTITY.md", "USER.md", "workspace-state.json")
         ):
             out.append(d)
     return out
