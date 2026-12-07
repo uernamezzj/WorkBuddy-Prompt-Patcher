@@ -230,7 +230,7 @@ v3.5 之前只解决「补丁有没有写进去」。v3.6 开始解决「写进�
 WorkBuddy-Prompt-Patcher/
 ├── assets/
 │   ├── showcase.png                  # 📸 实测效果展示图
-│   └── qq_group.png                  # 💬 WorkBuddy讨论 2 群二维码 (1136278734)
+│   └── qq_group.png                  # 💬 WorkBuddy3 群二维码 (972440309)
 ├── 【一键开启】上帝模式.bat           # 🪟 Windows 双击开启 God Mode
 ├── 【一键恢复】官方原版.bat           # 🪟 Windows 双击恢复官方原版
 ├── 【一键开启】上帝模式.command        # 🍎 macOS 访达双击开启 God Mode
@@ -391,9 +391,9 @@ B 层是关键：会话 transcript 文件的**创建时间**就是会话开启�
 
 如果在使用、安装部署过程中遇到问题，或想一起交流折腾经验，欢迎加入讨论群：
 
-- **QQ 群名称**：WorkBuddy讨论 2 群
-- **QQ 群号**：`1136278734`
+- **QQ 群名称**：WorkBuddy3 群
+- **QQ 群号**：`972440309`
 
 <p align="left">
-  <img src="assets/qq_group.png" width="280" alt="WorkBuddy讨论 2 群二维码 (1136278734)" />
+  <img src="assets/qq_group.png" width="280" alt="WorkBuddy3 群二维码 (972440309)" />
 </p>
