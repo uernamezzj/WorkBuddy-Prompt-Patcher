@@ -619,20 +619,28 @@ def find_all_templates_dirs():
             pass
     else:
         try:
-            ps_cmd = (
-                "Get-Process -Name '*WorkBuddy*' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Path; "
-                "Get-CimInstance Win32_Process -Filter \"Name LIKE '%WorkBuddy%'\" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty ExecutablePath"
-            )
-            output = subprocess.check_output(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
-                text=True, errors='replace', timeout=5
-            )
-            for line in output.splitlines():
-                exe_path = line.strip()
-                if exe_path and os.path.exists(exe_path):
-                    add_candidate(exe_path)
+            tl_out = subprocess.check_output(
+                ["tasklist", "/FO", "CSV", "/NH"],
+                text=True, errors="replace", timeout=4
+            ).lower()
         except Exception:
-            pass
+            tl_out = "workbuddy"
+        if "workbuddy" in tl_out:
+            try:
+                ps_cmd = (
+                    "Get-Process -Name '*WorkBuddy*' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Path; "
+                    "Get-CimInstance Win32_Process -OperationTimeoutSec 3 -Filter \"Name LIKE '%WorkBuddy%'\" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty ExecutablePath"
+                )
+                output = subprocess.check_output(
+                    ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
+                    text=True, errors='replace', timeout=5
+                )
+                for line in output.splitlines():
+                    exe_path = line.strip()
+                    if exe_path and os.path.exists(exe_path):
+                        add_candidate(exe_path)
+            except Exception:
+                pass
 
     # 3. Windows 全用户注册表 + 系统执行历史表扫描 (穿透管理员提权 SID 错位、便携绿色版、任意深层改名目录)
     if sys.platform != 'darwin':
@@ -777,6 +785,21 @@ def find_all_templates_dirs():
                     u_sub / "AppData" / "Roaming" / "Microsoft" / "Windows" / "Start Menu" / "Programs",
                     u_sub / "AppData" / "Roaming" / "Microsoft" / "Internet Explorer" / "Quick Launch" / "User Pinned" / "TaskBar",
                 ])
+    def _iter_lnk_shallow(root_dir, max_depth=2):
+        queue = [(Path(root_dir), 0)]
+        while queue:
+            cur_dir, depth = queue.pop(0)
+            for ent in _safe_iterdir(cur_dir):
+                name_low = ent.name.lower()
+                if name_low.endswith(".lnk") and "workbuddy" in name_low and _safe_is_file(ent):
+                    yield str(ent)
+                elif depth < max_depth and _safe_is_dir(ent):
+                    try:
+                        if not ent.is_symlink():
+                            queue.append((ent, depth + 1))
+                    except Exception:
+                        pass
+
     seen_sdir = set()
     for sdir in candidate_shortcut_dirs:
         try:
@@ -784,8 +807,8 @@ def find_all_templates_dirs():
             if sk_norm in seen_sdir or not _safe_is_dir(sdir):
                 continue
             seen_sdir.add(sk_norm)
-            for lnk in sdir.rglob("*WorkBuddy*.lnk"):
-                add_candidate(str(lnk))
+            for lnk in _iter_lnk_shallow(sdir, max_depth=2):
+                add_candidate(lnk)
         except Exception:
             pass
 
@@ -881,8 +904,22 @@ def find_all_templates_dirs():
             "node_modules", ".git", ".workbuddy", ".workbuddy-ai",
         }
         tpl_rel = os.path.join("resources", "app.asar.unpacked", "resources", "templates")
+        _get_drive_type = None
+        try:
+            import ctypes
+            _get_drive_type = ctypes.windll.kernel32.GetDriveTypeW
+        except Exception:
+            _get_drive_type = None
+
         for drive in "CDEFGHIJKLMNOPQRSTUVWXYZ":
             drv_root = f"{drive}:\\"
+            # Skip network shares (DRIVE_REMOTE=4) and optical drives (5) so offline mounts never freeze scandir
+            if _get_drive_type is not None:
+                try:
+                    if _get_drive_type(drv_root) not in (2, 3, 6):
+                        continue
+                except Exception:
+                    pass
             if not _safe_is_dir(drv_root):
                 continue
             def _probe_base_and_versions(base_dir):
@@ -898,7 +935,7 @@ def find_all_templates_dirs():
                         hit = True
                 return hit
 
-            # 6a. 所有用户的 AppData\Local\Programs\* 与 AppData\Roaming\*
+            # 6a. 所有用户的 AppData\Local\Programs\* 与 AppData\* 直接 WorkBuddy 目录
             users_root = os.path.join(drv_root, "Users")
             if _safe_is_dir(users_root):
                 try:
@@ -906,8 +943,16 @@ def find_all_templates_dirs():
                         for uentry in uit:
                             if not _safe_is_dir(uentry):
                                 continue
+                            progs_dir = os.path.join(uentry.path, "AppData", "Local", "Programs")
+                            if _safe_is_dir(progs_dir):
+                                try:
+                                    with os.scandir(progs_dir) as pit:
+                                        for pentry in pit:
+                                            if _safe_is_dir(pentry):
+                                                _probe_base_and_versions(pentry.path)
+                                except Exception:
+                                    pass
                             for up_sub in (
-                                os.path.join(uentry.path, "AppData", "Local", "Programs"),
                                 os.path.join(uentry.path, "AppData", "Local"),
                                 os.path.join(uentry.path, "AppData", "Roaming"),
                             ):
@@ -915,7 +960,8 @@ def find_all_templates_dirs():
                                     try:
                                         with os.scandir(up_sub) as pit:
                                             for pentry in pit:
-                                                if _safe_is_dir(pentry):
+                                                nlow = pentry.name.lower()
+                                                if ("workbuddy" in nlow or "codebuddy" in nlow) and _safe_is_dir(pentry):
                                                     _probe_base_and_versions(pentry.path)
                                     except Exception:
                                         pass
@@ -2949,14 +2995,23 @@ def detect_running_clients():
     try:
         if sys.platform == "win32":
             import subprocess
+            try:
+                tl = subprocess.check_output(
+                    ["tasklist", "/FO", "CSV", "/NH"],
+                    text=True, errors="replace", timeout=4
+                ).lower()
+            except Exception:
+                tl = "workbuddy"
+            if not any(k in tl for k in ("workbuddy", "codebuddy", "node.exe")):
+                return []
             ps = (
-                'Get-CimInstance Win32_Process '
+                'Get-CimInstance Win32_Process -OperationTimeoutSec 3 '
                 '-Filter "Name LIKE \'%WorkBuddy%\' OR Name LIKE \'%codebuddy%\' OR Name = \'node.exe\'" '
                 '-ErrorAction SilentlyContinue '
                 '| ForEach-Object { "$($_.ProcessId)|$($_.Name)|$($_.ExecutablePath)|$($_.CommandLine)" }'
             )
             out = subprocess.check_output(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-                                          text=True, errors="replace", timeout=8)
+                                          text=True, errors="replace", timeout=6)
             self_pids = {str(os.getpid()), str(os.getppid())}
             _WRAPPER_EXCLUDE = (
                 "onekey", "oneclick", "patcher", "launcher",
@@ -3731,6 +3786,9 @@ def main():
 
     global DRY_RUN
     DRY_RUN = bool(args.dry_run)
+
+    if args.json_report is None:
+        print("[INFO] 正在检测运行进程与本机 WorkBuddy 安装目录，请稍候...", flush=True)
 
     # 进程门禁：客户端在跑时 .tpl 被 supervisor 持有，写入可能被原子重写覆盖
     running = detect_running_clients()

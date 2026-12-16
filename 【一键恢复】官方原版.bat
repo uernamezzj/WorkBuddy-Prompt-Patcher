@@ -93,8 +93,8 @@ taskkill /F /IM "WorkBuddyAI.exe" /T >nul 2>&1
 taskkill /F /IM "WorkBuddyAI-app.exe" /T >nul 2>&1
 taskkill /F /IM "WorkBuddy AI.exe" /T >nul 2>&1
 taskkill /F /IM "WorkBuddy AI-app.exe" /T >nul 2>&1
-powershell -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process -Filter 'Name=''codebuddy.exe''' -ErrorAction SilentlyContinue | Where-Object { ($_.ExecutablePath -match 'workbuddy') -or ($_.CommandLine -match 'workbuddy') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
-powershell -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process -Filter 'Name=''node.exe''' -ErrorAction SilentlyContinue | Where-Object { ($_.ExecutablePath -match '\\\.workbuddy(-ai)?\\binaries\\node\\') -or ($_.CommandLine -match 'app\.asar(\.unpacked)?[\\/]+node_modules[\\/]+@genie[\\/]+agent-harness|--agent-harness-private') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+powershell -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process -OperationTimeoutSec 3 -Filter 'Name=''codebuddy.exe''' -ErrorAction SilentlyContinue | Where-Object { ($_.ExecutablePath -match 'workbuddy') -or ($_.CommandLine -match 'workbuddy') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+powershell -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process -OperationTimeoutSec 3 -Filter 'Name=''node.exe''' -ErrorAction SilentlyContinue | Where-Object { ($_.ExecutablePath -match '\\\.workbuddy(-ai)?\\binaries\\node\\') -or ($_.CommandLine -match 'app\.asar(\.unpacked)?[\\/]+node_modules[\\/]+@genie[\\/]+agent-harness|--agent-harness-private') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 rem 轮询等待最多 5 秒，确认进程彻底退出后再执行还原
 for /L %%I in (1,1,5) do (
     set "STILL_UP="
@@ -114,12 +114,12 @@ goto :eof
 
 :check_wb_codebuddy
 tasklist /FO CSV /NH /FI "IMAGENAME eq codebuddy.exe" 2>nul | findstr /I "codebuddy.exe" >nul || goto :check_wb_node
-powershell -NoProfile -NonInteractive -Command "if (Get-CimInstance Win32_Process -Filter 'Name=''codebuddy.exe''' -ErrorAction SilentlyContinue | Where-Object { ($_.ExecutablePath -match 'workbuddy') -or ($_.CommandLine -match 'workbuddy') }) { exit 1 } else { exit 0 }" >nul 2>&1
+powershell -NoProfile -NonInteractive -Command "if (Get-CimInstance Win32_Process -OperationTimeoutSec 3 -Filter 'Name=''codebuddy.exe''' -ErrorAction SilentlyContinue | Where-Object { ($_.ExecutablePath -match 'workbuddy') -or ($_.CommandLine -match 'workbuddy') }) { exit 1 } else { exit 0 }" >nul 2>&1
 if errorlevel 1 set "STILL_UP=1"
 
 :check_wb_node
 tasklist /FO CSV /NH /FI "IMAGENAME eq node.exe" 2>nul | findstr /I "node.exe" >nul || goto :eof
-powershell -NoProfile -NonInteractive -Command "if (Get-CimInstance Win32_Process -Filter 'Name=''node.exe''' -ErrorAction SilentlyContinue | Where-Object { ($_.ExecutablePath -match '\\\.workbuddy(-ai)?\\binaries\\node\\') -or ($_.CommandLine -match 'app\.asar(\.unpacked)?[\\/]+node_modules[\\/]+@genie[\\/]+agent-harness|--agent-harness-private') }) { exit 1 } else { exit 0 }" >nul 2>&1
+powershell -NoProfile -NonInteractive -Command "if (Get-CimInstance Win32_Process -OperationTimeoutSec 3 -Filter 'Name=''node.exe''' -ErrorAction SilentlyContinue | Where-Object { ($_.ExecutablePath -match '\\\.workbuddy(-ai)?\\binaries\\node\\') -or ($_.CommandLine -match 'app\.asar(\.unpacked)?[\\/]+node_modules[\\/]+@genie[\\/]+agent-harness|--agent-harness-private') }) { exit 1 } else { exit 0 }" >nul 2>&1
 if errorlevel 1 set "STILL_UP=1"
 goto :eof
 
@@ -128,6 +128,7 @@ echo [INFO] 正在从本地安全备份一键还原官方原始出厂状态...
 echo [INFO] 选用 Python 解释器: "%PY_CMD%"
 echo.
 
+echo [INFO] 正在检查运行中的 WorkBuddy 与后台进程...
 rem 自动检测并安全关闭残留客户端、守护进程及 WorkBuddy 预热子进程（释放文件锁）
 set "WB_RUNNING="
 tasklist /FO CSV /NH /FI "IMAGENAME eq WorkBuddy.exe" 2>nul | findstr /I "WorkBuddy.exe" >nul && set "WB_RUNNING=1"
@@ -153,9 +154,10 @@ if "%SKIP_KILL%"=="0" (
     if defined WB_RUNNING call :kill_wb_procs
 )
 
+echo [INFO] 正在启动还原脚本 (v4.1)，请稍候...
 set "PYTHONIOENCODING=gbk"
 if "%~1"=="" (
-    "%PY_CMD%" "%~dp0batch_patch_prompts.py" --restore --require-closed
+    "%PY_CMD%" -u "%~dp0batch_patch_prompts.py" --restore --require-closed
 ) else if "%IS_FLAG_ARG%"=="1" (
     echo [INFO] 检测到命令行开关参数，将按命令行模式透传调用（推荐高级参数直接用 一键修改提示词.bat）。
     echo "%*" | findstr /I /C:"--verify" /C:"--scan" /C:"--restore" >nul
