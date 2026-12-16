@@ -1,7 +1,7 @@
 @echo off
 chcp 936 >nul 2>&1
 setlocal
-title WorkBuddy 破甲部署检测 v4.0
+title WorkBuddy 破甲部署检测 v4.1
 color 0F
 cd /d "%~dp0"
 
@@ -38,8 +38,8 @@ set "RUNNING="
 set "RC=1"
 
 echo ================================================================
-echo   WorkBuddy 破甲部署检测  v4.0
-echo   判断: v4.0 补丁有没有真的写进去 / 覆盖到几轨
+echo   WorkBuddy 破甲部署检测  v4.1
+echo   判断: v4.1 补丁有没有真的写进去 / 覆盖到几轨
 echo ================================================================
 echo.
 
@@ -93,7 +93,7 @@ echo.
 
 if "%G_NOCLIENT%"=="1" goto :summary
 
-echo [2/5] 检测主模板 templates  ^(v4.0 七条指纹^)
+echo [2/5] 检测主模板 templates  ^(v4.1 七条指纹^)
 for /L %%I in (1,1,%C_CNT%) do call :scan_tpl_idx %%I
 echo.
 
@@ -126,7 +126,7 @@ if "%G_NOCLIENT%"=="1" (
     goto :end
 )
 
-echo    主模板     %G_TPL_OK%/%G_TPL_ALL% 带 v4.0 指纹
+echo    主模板     %G_TPL_OK%/%G_TPL_ALL% 带 v4.1 指纹
 echo    welcomemode %G_WM_OK%/%G_WM_ALL%
 echo    神格 SOUL  %G_SOUL_OK%/%G_SOUL_ALL%
 echo    每轮提醒   %G_REM_OK%/%G_REM_ALL%
@@ -143,7 +143,7 @@ if "%G_REM_OK%"=="0" set "PASS=0"
 if not "%G_REM_OK%"=="%G_REM_ALL%" set "PASS=0"
 
 if "%PASS%"=="1" (
-    echo    文件层: [PASS] 补丁已完整写入, 内容确认是 v4.0
+    echo    文件层: [PASS] 补丁已完整写入, 内容确认是 v4.1
     set "RC=0"
     goto :verdict
 )
@@ -331,7 +331,7 @@ set "T=%~2"
 set "ok=0"
 set "all=0"
 for %%F in ("%T%\workbuddy-*prompt*.tpl") do call :scan_tpl_file "%%F"
-echo     -^> %ok%/%all% 带 v4.0 指纹  ^(%~1^)
+echo     -^> %ok%/%all% 带 v4.1 指纹  ^(%~1^)
 set /a G_TPL_OK+=%ok%
 set /a G_TPL_ALL+=%all%
 exit /b
@@ -503,7 +503,7 @@ if not errorlevel 1 (
     if not errorlevel 1 (
         set /a S_OK_LOC+=1
     ) else (
-        echo     缺口 %~nx1 ^(缺 v4.0 纪律^)
+        echo     缺口 %~nx1 ^(缺 v4.1 纪律^)
     )
 ) else (
     echo     缺口 %~nx1
@@ -534,7 +534,7 @@ if not errorlevel 1 (
     if not errorlevel 1 (
         set /a R_OK_LOC+=1
     ) else (
-        echo     缺口 %~nx1 ^(缺 v4.0 每轮规则^)
+        echo     缺口 %~nx1 ^(缺 v4.1 每轮规则^)
     )
 ) else (
     echo     缺口 %~nx1

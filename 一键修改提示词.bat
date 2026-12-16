@@ -1,11 +1,11 @@
 @echo off
 chcp 936 >nul
-title WorkBuddy 进阶提示词定制工具 (v4.0 Clean Core)
+title WorkBuddy 进阶提示词定制工具 (v4.1 Clean Core)
 cd /d "%~dp0"
 
 echo ================================================================
-echo    WorkBuddy 进阶提示词定制工具 (v4.0)
-echo    [v4.0 Clean Engineering Core + 尾部连续性锚点 - 自定义同步]
+echo    WorkBuddy 进阶提示词定制工具 (v4.1)
+echo    [v4.1 Clean Engineering Core + 尾部连续性锚点 - 自定义同步]
 echo ================================================================
 echo.
 

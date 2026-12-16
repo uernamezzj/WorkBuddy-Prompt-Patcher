@@ -1,6 +1,6 @@
 #!/bin/bash
 # ==============================================================================
-#  macOS 重签名工具 (WorkBuddy Prompt Patcher v4.0 专用)
+#  macOS 重签名工具 (WorkBuddy Prompt Patcher v4.1 专用)
 # ==============================================================================
 #  为什么需要它：
 #    /Applications/WorkBuddy.app 是 Apple 公证过的 Developer ID 签名包。

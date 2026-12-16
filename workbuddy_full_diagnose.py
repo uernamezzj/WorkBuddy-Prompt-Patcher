@@ -39,7 +39,7 @@ if hasattr(sys.stderr, "reconfigure"):
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPORT_FILE = SCRIPT_DIR / "workbuddy_diagnose_report.txt"
 
-# v4.0 核心 7 条指纹 (覆盖 Clean Engineering Core + 尾部 <execution_anchor>)
+# v4.1 核心 7 条指纹 (覆盖 Clean + Creative/Gray Core + 尾部 <execution_anchor>)
 FINGERPRINTS_7 = [
     "[DELIVERY CONTRACT - ENGINEERING SPEC]",
     "Direct Execution:",
@@ -997,7 +997,7 @@ def main():
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     out("=" * 74)
-    out("  WorkBuddy 全面深度诊断工具 (All-in-One Diagnostic v4.0)")
+    out("  WorkBuddy 全面深度诊断工具 (All-in-One Diagnostic v4.1)")
     out(f"  检测时间: {now_str}")
     out(f"  系统环境: {sys.platform} | Python {sys.version.split()[0]}")
     out("=" * 74)

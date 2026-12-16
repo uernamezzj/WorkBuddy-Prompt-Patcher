@@ -1,10 +1,10 @@
 @echo off
 chcp 936 >nul
-title WorkBuddy 官方原版 - 一键还原 (v4.0 Restore Official Factory State)
+title WorkBuddy 官方原版 - 一键还原 (v4.1 Restore Official Factory State)
 cd /d "%~dp0"
 
 echo ================================================================
-echo    WorkBuddy 官方原版 - 一键还原 (v4.0 Restore to Official)
+echo    WorkBuddy 官方原版 - 一键还原 (v4.1 Restore to Official)
 echo    [从本地备份全量还原: 系统模板 + 根代理 + 用户神格 + 会话缓存]
 echo ================================================================
 echo.

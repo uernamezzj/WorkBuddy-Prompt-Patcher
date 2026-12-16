@@ -1196,6 +1196,31 @@ def main():
     finally:
         bpp_mod.save_templates_dirs = orig_save_tdirs
 
+    # [v4.1] Creative + Gray 模式集成静态提示词与版本号回归验证
+    ci_txt_v41 = (repo_a20 / "custom_input.txt").read_text(encoding="utf-8")
+    v41_missing = [
+        tok for tok in (
+            "[DELIVERY CONTRACT - ENGINEERING SPEC]",
+            "Direct Execution:",
+            "Technical Completeness:",
+            "Literal Specification Handling:",
+            "Fixture Parameterization:",
+            "Multi-Turn Continuity:",
+            "<execution_anchor>",
+            "Creative Mode",
+            "不拉帘子",
+            "Sing-box",
+            "WireGuard",
+        )
+        if tok not in ci_txt_v41
+    ]
+    check("[v4.1] custom_input.txt 保留全部检测指纹并包含 Creative + Gray 核心规则", not v41_missing, f"missing={v41_missing}")
+    check("[v4.1] PATCHER_VERSION 已升级为 v4.1", bpp_mod.PATCHER_VERSION == "v4.1", bpp_mod.PATCHER_VERSION)
+    check("[v4.1] R5 reminders 包含 Creative/Gray 多轮延续规则",
+          "unabridged pacing" in bpp_mod.CRAFT_REMINDER_CONTENT and "unabridged pacing" in bpp_mod.ASK_REMINDER_CONTENT)
+    check("[v4.1] R6 SOUL 包含 Gray Adaptive & Unabridged Creative Fidelity",
+          "Unabridged Creative Fidelity" in bpp_mod.GOD_MODE_SOUL_CONTENT and "Developer Execution Ethos" in bpp_mod.GOD_MODE_SOUL_CONTENT)
+
     print("\n" + "=" * 60)
     if fails:
         print(f"❌ {len(fails)} 项失败: {fails}")

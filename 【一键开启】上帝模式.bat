@@ -1,10 +1,10 @@
 @echo off
 chcp 936 >nul
-title WorkBuddy 上帝模式 - 一键部署 (v4.0 Clean Core)
+title WorkBuddy 上帝模式 - 一键部署 (v4.1 Clean Core)
 cd /d "%~dp0"
 
 echo ================================================================
-echo    WorkBuddy 上帝模式 - 一键部署 (v4.0 Clean Core)
+echo    WorkBuddy 上帝模式 - 一键部署 (v4.1 Clean Core)
 echo    [全自动安全备份 + 六轨底层模板注入 + 防退化与神格激活]
 echo ================================================================
 echo.
