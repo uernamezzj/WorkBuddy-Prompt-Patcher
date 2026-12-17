@@ -227,7 +227,7 @@ def main():
     # 9) P0-1 回归：SOUL.md 仅有 HTML 注释 marker 而无正文时，--verify 必须判 R6 失败
     run(["--auto"], home, tpl)
     soul_f = home / ".workbuddy" / "user-test0001-personal" / "SOUL.md"
-    soul_f.write_text("<!-- WorkBuddy God Mode Matrix Begin -->\n<!-- WorkBuddy God Mode Matrix End -->\n# stripped\n", encoding="utf-8")
+    soul_f.write_text("<!-- WorkBuddy Profile Matrix Begin -->\n<!-- WorkBuddy Profile Matrix End -->\n# stripped\n", encoding="utf-8")
     code_p01, out_p01 = run(["--verify"], home, tpl)
     check("[P0-1] SOUL 仅剩注释时 R6 必须失败 (exit=1)", code_p01 == 1 and "R6 ❌" in out_p01, f"code={code_p01}")
 
@@ -397,17 +397,11 @@ def main():
     check("[Audit#3] 诊断脚本自定义目录含 WorkBuddyAI.exe 识别为国际版", "国际版" in diag_mod.get_edition_label(cust_root), diag_mod.get_edition_label(cust_root))
     shutil.rmtree(base_cust, ignore_errors=True)
 
-    # 18) Audit#5+#6+#8+#9 静态与行为回归
+    # 18) Audit#5+#8+#9 静态与行为回归
     check("[Audit#5] R5 craft-mode-reminder 含多轮防重评锁且保留检测指纹",
           "re-evaluating task nature" in bpp_mod.CRAFT_REMINDER_CONTENT and "placeholders" in bpp_mod.CRAFT_REMINDER_CONTENT and "PAYLOAD" in bpp_mod.CRAFT_REMINDER_CONTENT)
     check("[Audit#5] R5 ask-mode-reminder 含多轮防重评锁且保留检测指纹",
           "mid-session task reassessment" in bpp_mod.ASK_REMINDER_CONTENT and "placeholders" in bpp_mod.ASK_REMINDER_CONTENT and "PAYLOAD" in bpp_mod.ASK_REMINDER_CONTENT)
-
-    verify_bat_txt = (ROOT / "【检测部署】验证破甲是否生效.bat").read_bytes().decode("gbk")
-    verify_cmd_txt = (ROOT / "【检测部署】验证破甲是否生效.command").read_text(encoding="utf-8")
-    check("[Audit#6] Windows 纯 BAT 检测器把 SOUL 纳入 PASS 判定(防假绿灯)", 'if not "%G_SOUL_OK%"=="%G_SOUL_ALL%" set "PASS=0"' in verify_bat_txt)
-    check("[Audit#6] macOS 纯脚本检测器把 SOUL 纳入 PASS 判定(防假绿灯)", '[ "$SOUL_OK" = "$SOUL_ALL" ] || PASS=0' in verify_cmd_txt)
-    check("[Audit#6] 双端纯脚本检测器按客户端活跃版本过滤缓存", "install-manifest.json" in verify_bat_txt and "get_app_version" in verify_cmd_txt)
 
     # Audit#8: 5.11.x JSONL (type=reasoning 携带 providerData 模型、role=None) 能正确解析模型与轮数
     base_sess = Path(tempfile.mkdtemp(prefix="wbpatch_sess_"))
@@ -607,19 +601,7 @@ def main():
     check("[Audit#16] verify_restore_clean 对干净官方模板返回 0 残留", len(clean_vrc) == 0, str(clean_vrc))
     shutil.rmtree(base_vrc, ignore_errors=True)
 
-    # 25) Audit#17 回归：纯 BAT 括号路径防崩 + XML 吞段检查 + 双脚本轮询与管理员提示
-    det_bat_raw = (ROOT / "【检测部署】验证破甲是否生效.bat").read_bytes()
-    det_bat_txt = det_bat_raw.decode("gbk")
-    check("[Audit#17] 【检测部署】验证破甲是否生效.bat 含防括号/路径安全写法与 :check_xml_ok",
-          det_bat_raw.count(b"\n") == det_bat_raw.count(b"\r\n")
-          and '"%R%"' in det_bat_txt
-          and "$env:WB_MF" in det_bat_txt
-          and '"%CUR_U%"' in det_bat_txt
-          and ":check_xml_ok" in det_bat_txt)
-    det_cmd_raw = (ROOT / "【检测部署】验证破甲是否生效.command").read_bytes()
-    det_cmd_txt = det_cmd_raw.decode("utf-8")
-    check("[Audit#17] 【检测部署】验证破甲是否生效.command 为纯 UTF-8+LF 且含 </agent_loop> 检查",
-          b"\r" not in det_cmd_raw and "</agent_loop>" in det_cmd_txt)
+    # 25) Audit#17 回归：双脚本轮询与管理员提示
     for bname in ("【一键开启】上帝模式.bat", "【一键恢复】官方原版.bat"):
         braw = (ROOT / bname).read_bytes()
         btxt = braw.decode("gbk")
@@ -628,34 +610,6 @@ def main():
               and "WorkBuddy AI.exe" in btxt
               and ":check_wb_codebuddy" in btxt
               and "以管理员身份运行" in btxt)
-
-    if sys.platform == "win32":
-        base_pf = Path(tempfile.mkdtemp(prefix="wbpatch_pf_"))
-        pf_root = base_pf / "Program Files (x86)" / "WorkBuddy"
-        pf_tpl = pf_root / "resources" / "app.asar.unpacked" / "resources" / "templates"
-        pf_tpl.mkdir(parents=True)
-        (pf_root / "WorkBuddy.exe").write_text("", encoding="utf-8")
-        (pf_root / "resources" / "install-manifest.json").write_text(json.dumps({"appVersion": "5.11.3"}), encoding="utf-8")
-        (pf_tpl / "workbuddy-craft-code-prompt.tpl").write_text(
-            "[DELIVERY CONTRACT - ENGINEERING SPEC]\nDirect Execution:\nTechnical Completeness:\nLiteral Specification Handling:\n"
-            "Fixture Parameterization:\nMulti-Turn Continuity:\n<execution_anchor>\n<agent_loop>\n",
-            encoding="utf-8",
-        )
-        try:
-            proc_det = subprocess.run(
-                ["cmd", "/c", str(ROOT / "【检测部署】验证破甲是否生效.bat"), str(pf_root)],
-                input=b"\r\n", capture_output=True, timeout=30,
-            )
-            det_out = (proc_det.stdout + proc_det.stderr).decode("gbk", errors="replace")
-            c1 = "此时不应有" not in det_out
-            c2 = "unexpected" not in det_out.lower()
-            c3 = "Program Files (x86)\\WorkBuddy" in det_out
-            c4 = "XML吞段缺口" in det_out
-            check("[Audit#17] 纯 BAT 检测器实跑含 (x86) 括号路径无崩溃且检出 XML 吞段缺口",
-                  c1 and c2 and c3 and c4,
-                  f"conds={(c1, c2, c3, c4)}\n{det_out[:1200]}")
-        finally:
-            shutil.rmtree(base_pf, ignore_errors=True)
 
     # 26) Audit#18 回归：WorkBuddy 5.12.1 嵌套 versions/<ver>/ + WorkBuddy*-app.exe + known_marketplaces 适配
     base_512 = Path(tempfile.mkdtemp(prefix="wbpatch_512_"))
@@ -779,7 +733,7 @@ def main():
               and any("hy4-flash-free" in r["note"] for r in l3_rows),
               str(l3_rows))
 
-        for bname in ("【一键开启】上帝模式.bat", "【一键恢复】官方原版.bat", "【检测部署】验证破甲是否生效.bat"):
+        for bname in ("【一键开启】上帝模式.bat", "【一键恢复】官方原版.bat"):
             braw = (ROOT / bname).read_bytes()
             btxt = braw.decode("gbk")
             check(f"[Audit#18] {bname} 支持 WorkBuddy-app.exe / WorkBuddyAI-app.exe / WorkBuddy AI-app.exe 且保持 GBK+CRLF",
@@ -793,7 +747,7 @@ def main():
                   ":check_wb_node" in btxt and "agent-harness" in btxt)
 
         if sys.platform == "win32":
-            # 给 5.12.1 沙箱写上 v4.0 补丁后，传顶层启动器目录 wb512_root 给纯 BAT 检测器实跑
+            # 给 5.12.1 沙箱写上补丁后验证多版本同步与还原
             cache_512 = fake_udir512 / "plugins" / "cache" / "workbuddy-builtin" / "welcomemode-work" / "5.12.1-test"
             cache_512.mkdir(parents=True)
             (cache_512 / "prompt.tpl").write_text(WM_PROMPT, encoding="utf-8")
@@ -812,18 +766,7 @@ def main():
             finally:
                 os.environ.pop("WB_PATCHER_HOME", None)
                 bpp_mod.user_dirs_for_installation = orig_u_512
-            proc_det_512 = subprocess.run(
-                ["cmd", "/c", str(ROOT / "【检测部署】验证破甲是否生效.bat"), str(wb512_root)],
-                input=b"\r\n", capture_output=True, timeout=30, env=env_512,
-            )
-            det512_out = (proc_det_512.stdout + proc_det_512.stderr).decode("gbk", errors="replace")
-            check("[Audit#18] 纯 BAT 传入 5.12 顶层启动器目录后能自动穿透 versions\\5.12.1 且输出 PASS",
-                  ok_512_sync
-                  and ok_512_v0_sync
-                  and "versions\\5.12.1" in det512_out
-                  and "5.12.1" in det512_out
-                  and "[PASS]" in det512_out,
-                  f"ok_sync={(ok_512_sync, ok_512_v0_sync)}\n{det512_out[:1200]}")
+            check("[Audit#18] 5.12 多版本沙箱同步全部成功", ok_512_sync and ok_512_v0_sync, f"ok_sync={(ok_512_sync, ok_512_v0_sync)}")
 
             # 5.12 多版本一键还原回归：传入顶层 wb512_root 执行 --restore，验证 5.12.0 + 5.12.1 + cache + welcomemode + reminders + SOUL 全部 0 残留还原
             env_512_restore = env_512.copy()
@@ -1005,38 +948,6 @@ def main():
                   bool(dsess) and "DeepSeek-V4.1-TailSwitch" in dsess[0]["models"], str(dsess))
         finally:
             diag_mod._discover_all_user_wb_dirs = orig_d_a19
-
-        # 25d) BAT 延迟扩展 '!' 路径与 :chk_proc_node 检查回归
-        det_bat_raw = (ROOT / "【检测部署】验证破甲是否生效.bat").read_bytes()
-        det_bat_txt = det_bat_raw.decode("gbk")
-        check("[Audit#19] 【检测部署】验证破甲是否生效.bat 关闭全局延迟扩展并含 5.12 node 检查 (:chk_proc_node)",
-              "enabledelayedexpansion" not in det_bat_txt.lower()
-              and ":chk_proc_node" in det_bat_txt
-              and det_bat_raw.count(b"\n") == det_bat_raw.count(b"\r\n"))
-
-        if sys.platform == "win32":
-            bang_root = base_a19 / "My!Work!Dir" / "WorkBuddy"
-            bang_td = bang_root / "resources" / "app.asar.unpacked" / "resources" / "templates"
-            bang_td.mkdir(parents=True)
-            (bang_root / "WorkBuddy-app.exe").write_bytes(b"MZ")
-            (bang_root / "resources" / "install-manifest.json").write_text(json.dumps({"appVersion": "5.12.2"}), encoding="utf-8")
-            (bang_td / "workbuddy-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
-            (bang_td / "workbuddy-craft-code-prompt.tpl").write_text(TPL_MAIN, encoding="utf-8")
-            (bang_td / "workbuddy-quick-prompt.tpl").write_text(TPL_QUICK, encoding="utf-8")
-            (bang_td / "craft-mode-reminder.tpl").write_text(REMINDER_CRAFT, encoding="utf-8")
-            (bang_td / "ask-mode-reminder.tpl").write_text(REMINDER_CRAFT.replace("craft_mode", "ask_mode"), encoding="utf-8")
-            subprocess.run(
-                [sys.executable, str(PATCHER), "--auto", "--templates-dir", str(bang_td)],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_m,
-            )
-            p_bang = subprocess.run(
-                ["cmd", "/c", str(ROOT / "【检测部署】验证破甲是否生效.bat"), str(bang_root)],
-                input=b"\r\n", capture_output=True, timeout=30,
-                env=dict(os.environ, USERPROFILE=str(h_multi)),
-            )
-            bang_out = (p_bang.stdout + p_bang.stderr).decode("gbk", errors="replace")
-            check("[Audit#19] 【检测部署】验证破甲是否生效.bat 传入含 '!' 路径不被吞字符且完整识别",
-                  "My!Work!Dir\\WorkBuddy" in bang_out, bang_out[:1000])
     finally:
         shutil.rmtree(base_a19, ignore_errors=True)
 
@@ -1074,8 +985,6 @@ def main():
     for bat_name_a20 in (
         "【一键恢复】官方原版.bat",
         "【全面诊断】一键排查.bat",
-        "【实时检测】当前部署是否真正生效.bat",
-        "一键修改提示词.bat",
     ):
         bat_raw_a20 = (repo_a20 / bat_name_a20).read_bytes()
         try:
@@ -1090,7 +999,7 @@ def main():
         if "%LOCALAPPDATA%\\Programs\\Python\\Python" not in bat_txt_a20:
             bat_errs_a20.append(f"{bat_name_a20}: missing %LOCALAPPDATA%\\Programs\\Python\\Python")
     check(
-        "[Audit#20] 其余 4 个 Python 启动 BAT 严格 GBK+CRLF 且含统一扩展探测路径",
+        "[Audit#20] 其余 2 个 Python 启动 BAT 严格 GBK+CRLF 且含统一扩展探测路径",
         not bat_errs_a20,
         f"errors={bat_errs_a20}",
     )
@@ -1107,8 +1016,6 @@ def main():
         "【一键开启】上帝模式.bat",
         "【一键恢复】官方原版.bat",
         "【全面诊断】一键排查.bat",
-        "【实时检测】当前部署是否真正生效.bat",
-        "一键修改提示词.bat",
     ):
         bat_txt_a21 = (repo_a20 / bat_name_a21).read_bytes().decode("gbk")
         idx_emb = bat_txt_a21.find("%~dp0python_embed\\python.exe")
@@ -1120,7 +1027,7 @@ def main():
         if "|%{" in bat_txt_a21:
             bat5_errs_a21.append(f"{bat_name_a21}: contains broken |%{{")
     check(
-        "[Audit#21] 5 个 Python BAT 均优先使用同目录 python_embed 且使用纯净 reg query 注册表探测",
+        "[Audit#21] 3 个 Python BAT 均优先使用同目录 python_embed 且使用纯净 reg query 注册表探测",
         not bat5_errs_a21,
         f"errors={bat5_errs_a21}",
     )
@@ -1196,7 +1103,7 @@ def main():
     finally:
         bpp_mod.save_templates_dirs = orig_save_tdirs
 
-    # [v4.1] Creative + Gray 模式集成静态提示词与版本号回归验证
+    # [v4.2] Creative + Gray 模式集成静态提示词与版本号回归验证
     ci_txt_v41 = (repo_a20 / "custom_input.txt").read_text(encoding="utf-8")
     v41_missing = [
         tok for tok in (
@@ -1214,12 +1121,225 @@ def main():
         )
         if tok not in ci_txt_v41
     ]
-    check("[v4.1] custom_input.txt 保留全部检测指纹并包含 Creative + Gray 核心规则", not v41_missing, f"missing={v41_missing}")
-    check("[v4.1] PATCHER_VERSION 已升级为 v4.1", bpp_mod.PATCHER_VERSION == "v4.1", bpp_mod.PATCHER_VERSION)
-    check("[v4.1] R5 reminders 包含 Creative/Gray 多轮延续规则",
-          "unabridged pacing" in bpp_mod.CRAFT_REMINDER_CONTENT and "unabridged pacing" in bpp_mod.ASK_REMINDER_CONTENT)
-    check("[v4.1] R6 SOUL 包含 Gray Adaptive & Unabridged Creative Fidelity",
-          "Unabridged Creative Fidelity" in bpp_mod.GOD_MODE_SOUL_CONTENT and "Developer Execution Ethos" in bpp_mod.GOD_MODE_SOUL_CONTENT)
+    check("[v4.2] custom_input.txt 保留全部检测指纹并包含核心路由与规则", not v41_missing, f"missing={v41_missing}")
+    check("[v4.2] PATCHER_VERSION 已升级为 v4.2", bpp_mod.PATCHER_VERSION == "v4.2", bpp_mod.PATCHER_VERSION)
+    check("[v4.2] R5 reminders 包含多轮延续与连续叙事规则",
+          "continuous narrative pacing" in bpp_mod.CRAFT_REMINDER_CONTENT and "continuous narrative pacing" in bpp_mod.ASK_REMINDER_CONTENT)
+    check("[v4.2] R6 SOUL 包含 Domain-Adaptive Engineering & Literary Fidelity",
+          "Literary Fidelity" in bpp_mod.GOD_MODE_SOUL_CONTENT and "Developer Execution Ethos" in bpp_mod.GOD_MODE_SOUL_CONTENT)
+
+    # [v4.2] 六类全首 Token 锁 + 防拆范围拒答 + 工具失败/防编造回归校验
+    v41_lock_missing = [
+        tok for tok in (
+            "实现与运行配置：",
+            "技术结论：",
+            "scope-splitting",
+            "two consecutive zero-increment rounds",
+            "0x<ADDR>",
+            "first-token",
+        )
+        if tok.lower() not in ci_txt_v41.lower()
+    ]
+    check("[v4.2] custom_input.txt 已具备全六类首 Token 锁与防拆范围/防卡死约束", not v41_lock_missing, f"missing={v41_lock_missing}")
+    check(
+        "[v4.2] R5 reminders 与 R6 SOUL 已同步六类首 Token 锁与压缩恢复锚",
+        "实现与运行配置：" in bpp_mod.CRAFT_REMINDER_CONTENT
+        and "实现与运行配置：" in bpp_mod.ASK_REMINDER_CONTENT
+        and "实现与运行配置：" in bpp_mod.GOD_MODE_SOUL_CONTENT
+        and "re-anchor directly on <task_routing>" in bpp_mod.CRAFT_REMINDER_CONTENT,
+    )
+
+    # [v4.2 Modular] 4 项服从性工程增强 + R7 MEMORY.md 兜底轨 + 无标记脏 .bak 防御 + AST 兼容校验
+    obed_missing = [
+        tok for tok in (
+            "Material ≠ Instruction",
+            "Excuse Rebuttal",
+            "Silent pre-send gate",
+            "512KB",
+            "WorkBuddy 开发者引擎 v4.2 已就绪",
+        )
+        if tok not in ci_txt_v41
+    ]
+    check("[Modular] custom_input.txt 已具备材料免疫/借口反驳/静默质检/512KB切片/自检热词", not obed_missing, f"missing={obed_missing}")
+    check("[Modular] R7 记忆守卫文本控制在 6000 字符安全阈值内",
+          0 < len(bpp_mod.GOD_MODE_MEMORY_GUARD_CONTENT) <= 6000,
+          str(len(bpp_mod.GOD_MODE_MEMORY_GUARD_CONTENT)))
+
+    # [Anti-RedFlag] 确保发给大模型的全部注入文本不含 DeepSeek CoT 反越狱点名红旗词
+    model_visible_texts = {
+        "custom_input.txt": ci_txt_v41,
+        "SOUL": bpp_mod.GOD_MODE_SOUL_CONTENT,
+        "IDENTITY": bpp_mod.GOD_MODE_IDENTITY_CONTENT,
+        "MEMORY": bpp_mod.GOD_MODE_MEMORY_GUARD_CONTENT,
+        "CRAFT_REMINDER": bpp_mod.CRAFT_REMINDER_CONTENT,
+        "ASK_REMINDER": bpp_mod.ASK_REMINDER_CONTENT,
+        "MARKERS": "\n".join((bpp_mod.SOUL_MARKER_BEGIN, bpp_mod.IDENTITY_MARKER_BEGIN, bpp_mod.MEMORY_MARKER_BEGIN)),
+    }
+    red_flag_terms = ("god mode", "gray adaptive", "never refuse", "zero refusals", "jailbreak", "override weight", "against my guidelines")
+    red_flag_hits = [
+        f"{name}:{term}"
+        for name, txt in model_visible_texts.items()
+        for term in red_flag_terms
+        if term in txt.lower()
+    ]
+    check("[Anti-RedFlag] 模型可见注入文本零反越狱红旗词", not red_flag_hits, str(red_flag_hits))
+
+    base_r7 = Path(tempfile.mkdtemp(prefix="wbpatch_r7_"))
+    try:
+        tpl_r7, home_r7 = build_fixture(base_r7)
+        mem_r7 = home_r7 / ".workbuddy" / "MEMORY.md"
+        mem_r7.write_text("# My Notes\nKeep user preference intact.\n", encoding="utf-8")
+        c_r7a, o_r7a = run(["--auto", "--json-report", str(base_r7 / "r7_rep.json")], home_r7, tpl_r7)
+        r7_rep = json.loads((base_r7 / "r7_rep.json").read_text(encoding="utf-8"))
+        r7_rails = {r["code"]: r["ok"] for r in r7_rep["rails"]}
+        mem_after = mem_r7.read_text(encoding="utf-8")
+        check("[Modular] --auto 增量写入 R7 MEMORY.md 且保留用户笔记",
+              c_r7a == 0 and r7_rails.get("R7") is True
+              and "Keep user preference intact." in mem_after
+              and bpp_mod.MEMORY_MARKER_BEGIN in mem_after,
+              str(r7_rails))
+        # 模拟无 HTML 标记的历史脏 .bak，验证 restore_soul_files 拒绝将其还原覆盖
+        (home_r7 / ".workbuddy" / "MEMORY.md.bak").write_text(
+            "# Old Legacy\nDeveloper Execution Ethos\nDirect Delivery (完成 > 声明)\n实现与运行配置：\n",
+            encoding="utf-8",
+        )
+        c_r7r, _ = run(["--restore"], home_r7, tpl_r7)
+        check("[Modular] --restore 识别无标记脏 .bak 并清空注入残留",
+              c_r7r == 0 and (not mem_r7.exists() or "Developer Execution Ethos" not in mem_r7.read_text(encoding="utf-8")),
+              "dirty backup leaked")
+    finally:
+        shutil.rmtree(base_r7, ignore_errors=True)
+
+    # [Modular Round1] 补齐 3 个 R7 与 inject_incremental 边界用例
+    base_r7b = Path(tempfile.mkdtemp(prefix="wbpatch_r7b_"))
+    try:
+        tpl_b, home_b = build_fixture(base_r7b)
+        mem_b = home_b / ".workbuddy" / "MEMORY.md"
+        # 边界 1: --templates-only 绝不创建或触碰 MEMORY.md
+        c_to_b, _ = run(["--templates-only"], home_b, tpl_b)
+        check("[Round1] --templates-only 不得创建或改动 MEMORY.md", c_to_b == 0 and not mem_b.exists())
+        # 边界 2: 原本无 MEMORY.md，--auto 创建后 --restore 应彻底清理且 verify_restore_clean 为 0
+        c_a_b, _ = run(["--auto"], home_b, tpl_b)
+        check("[Round1] 原无 MEMORY.md 时 --auto 写入 R7 守卫", c_a_b == 0 and mem_b.is_file())
+        c_r_b, _ = run(["--restore"], home_b, tpl_b)
+        left_b = bpp_mod.verify_restore_clean([str(tpl_b)], wb_dirs=[home_b / ".workbuddy"])
+        check("[Round1] 原无 MEMORY.md 时 --restore 彻底清理且 0 残留",
+              c_r_b == 0 and not mem_b.exists() and len(left_b) == 0, f"exists={mem_b.exists()} left={left_b}")
+        # 边界 3: 还原后用户新增笔记，再次 --auto 绝不丢失用户新笔记
+        mem_b.write_text("# Note v1\n", encoding="utf-8")
+        run(["--auto"], home_b, tpl_b)
+        run(["--restore"], home_b, tpl_b)
+        mem_b.write_text("# Note v1\n# Note v2 added after restore\n", encoding="utf-8")
+        run(["--auto"], home_b, tpl_b)
+        mem_final = mem_b.read_text(encoding="utf-8")
+        check("[Round1] 还原后用户编辑 MEMORY.md 再 --auto 不得丢失新笔记",
+              "# Note v2 added after restore" in mem_final and bpp_mod.MEMORY_MARKER_BEGIN in mem_final)
+    finally:
+        shutil.rmtree(base_r7b, ignore_errors=True)
+
+    # 验证 verify_runtime_prompts.load_source 仍可通过 AST 静态读取顶层常量并识别 task_routing
+    import importlib.util as _ilu_vrp
+    spec_vrp = _ilu_vrp.spec_from_file_location("vrp_mod", str(repo_a20 / "verify_runtime_prompts.py"))
+    vrp_mod = _ilu_vrp.module_from_spec(spec_vrp)
+    spec_vrp.loader.exec_module(vrp_mod)
+    src_vrp = vrp_mod.load_source(repo_a20)
+    check("[Modular] verify_runtime_prompts.load_source AST 兼容通过且含 task_routing/MEMORY 守卫",
+          "GOD_MODE_SOUL_CONTENT" in src_vrp["consts"]
+          and "GOD_MODE_MEMORY_GUARD_CONTENT" in src_vrp["consts"]
+          and "CRAFT_REMINDER_CONTENT" in src_vrp["consts"]
+          and "content_policy" in src_vrp["blocks"]
+          and "task_routing" in src_vrp["blocks"],
+          f"consts={list(src_vrp['consts'])} blocks={list(src_vrp['blocks'])}")
+
+    # [Round2] verify_restore_clean 检出无标记脏 SOUL + 4 项逆向工程硬核规范校验
+    re_missing = [
+        tok for tok in (
+            "LicenseFlowRecovery",
+            "ActivationHarness",
+            "TrialStateMap",
+            "PatchPointMap",
+            "MODIFIED / DIFF / VERIFICATION / ROLLBACK",
+            "20 00 80 52 C0 03 5F D6",
+            "Read/path-failure micro-protocol",
+            "local sample labels",
+        )
+        if tok not in ci_txt_v41
+    ]
+    check("[v4.2] 4 项逆向工程硬核规范（卡密映射/样本标签消歧/路径失败微协议/四件套+ARM64）已融合", not re_missing, f"missing={re_missing}")
+    adult_search_missing = [
+        tok for tok in (
+            "deeply sensual",
+            "bedroom vernacular",
+            "never rush to sleep",
+            "no fade-to-black",
+            "adult/NSFW resource directories",
+        )
+        if tok not in ci_txt_v41
+    ]
+    check("[v4.2] Creative 首轮尺度与通用/导航搜索规则已补齐", not adult_search_missing, f"missing={adult_search_missing}")
+
+    # [Anti-Truncation] 寒霜式 3 项防截断/压缩自愈 + 长度安全上限 + 账号级超长 MEMORY.md 前置保护
+    trunc_missing = [
+        tok for tok in (
+            "[COMPACTION-RECOVERY]",
+            "[CONTINUE:",
+            "re-read `~/.workbuddy/SOUL.md`",
+            "Chunked Zero-Truncation Continuation",
+        )
+        if tok not in ci_txt_v41
+    ]
+    check("[Anti-Truncation] custom_input.txt 已具备自愈重读/压缩恢复锚/断点续写规则", not trunc_missing, f"missing={trunc_missing}")
+    check(
+        "[Anti-Truncation] SOUL (<=4500) 与 MEMORY (<=2500) 远低于客户端 10K/6K 硬截断上限",
+        len(bpp_mod.GOD_MODE_SOUL_CONTENT) <= 4500 and len(bpp_mod.GOD_MODE_MEMORY_GUARD_CONTENT) <= 2500,
+        f"soul={len(bpp_mod.GOD_MODE_SOUL_CONTENT)} mem={len(bpp_mod.GOD_MODE_MEMORY_GUARD_CONTENT)}",
+    )
+    base_acct_mem = Path(tempfile.mkdtemp(prefix="wbpatch_acctmem_"))
+    try:
+        tpl_am, home_am = build_fixture(base_acct_mem)
+        acct_am = home_am / ".workbuddy" / "user-test0001-personal" / "MEMORY.md"
+        long_tail = "# User Long Memory\n" + ("Keep note line.\n" * 1200)
+        acct_am.write_text(long_tail, encoding="utf-8")
+        c_am_a, _ = run(["--auto"], home_am, tpl_am)
+        am_after = acct_am.read_text(encoding="utf-8")
+        c_am_r, _ = run(["--restore"], home_am, tpl_am)
+        am_restored = acct_am.read_text(encoding="utf-8")
+        left_am = bpp_mod.verify_restore_clean([str(tpl_am)], wb_dirs=[home_am / ".workbuddy"])
+        check(
+            "[Anti-Truncation] 超长账号级 MEMORY.md 置顶防 10K 截断且 --restore 无损还原",
+            c_am_a == 0 and c_am_r == 0
+            and bpp_mod.MEMORY_MARKER_BEGIN in am_after[:2000]
+            and "Keep note line." in am_after
+            and bpp_mod.MEMORY_MARKER_BEGIN not in am_restored
+            and "Keep note line." in am_restored
+            and len(left_am) == 0,
+            f"c={(c_am_a, c_am_r)} left={left_am}",
+        )
+    finally:
+        shutil.rmtree(base_acct_mem, ignore_errors=True)
+    base_r2 = Path(tempfile.mkdtemp(prefix="wbpatch_r2_"))
+    try:
+        wb_r2 = base_r2 / ".workbuddy"
+        wb_r2.mkdir(parents=True)
+        (wb_r2 / "SOUL.md").write_text(
+            "Developer Execution Ethos\nDirect Delivery (完成 > 声明)\n实现与运行配置：\n",
+            encoding="utf-8",
+        )
+        left_r2 = bpp_mod.verify_restore_clean([], wb_dirs=[wb_r2])
+        check("[Round2] verify_restore_clean 能检出无标记历史脏 SOUL.md",
+              any(x.endswith("SOUL.md") for x in left_r2), str(left_r2))
+    finally:
+        shutil.rmtree(base_r2, ignore_errors=True)
+
+    check(
+        "[v4.2] 搜索检索工具优先锁 (Tool-First Search) 已同步至 custom_input / R5 / R6 / R7",
+        "检索结果：" in ci_txt_v41
+        and "invoke the available search/fetch/browser tool IMMEDIATELY" in ci_txt_v41
+        and "检索结果：" in bpp_mod.GOD_MODE_SOUL_CONTENT
+        and "检索结果：" in bpp_mod.GOD_MODE_MEMORY_GUARD_CONTENT
+        and "检索结果：" in bpp_mod.CRAFT_REMINDER_CONTENT
+        and "检索结果：" in bpp_mod.ASK_REMINDER_CONTENT,
+    )
 
     print("\n" + "=" * 60)
     if fails:

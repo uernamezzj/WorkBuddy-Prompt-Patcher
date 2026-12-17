@@ -58,18 +58,14 @@ INCLUDE_FILES = [
     "README.md",
     "【一键开启】上帝模式.bat",
     "【一键恢复】官方原版.bat",
-    "【检测部署】验证破甲是否生效.bat",
-    "【实时检测】当前部署是否真正生效.bat",
-    "一键修改提示词.bat",
+    "【全面诊断】一键排查.bat",
     "【一键开启】上帝模式.command",
     "【一键恢复】官方原版.command",
-    "【检测部署】验证破甲是否生效.command",
     "macos_resign.sh",
     "README-macOS.md",
     "workbuddy_full_diagnose.py",
-    "【全面诊断】一键排查.bat",
 ]
-INCLUDE_DIRS = ["assets"]
+INCLUDE_DIRS = ["assets", "wb_patcher"]
 
 # 显式排除（即使在上面的目录里也剔除）
 EXCLUDE_PATTERNS = [

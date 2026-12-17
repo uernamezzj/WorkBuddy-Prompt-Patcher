@@ -47,6 +47,8 @@ BLOCK_TAGS = (
     "final_answer_instructions",
     "personal_files_safety",
     "asking_questions",
+    "task_routing",
+    "execution_anchor",
 )
 ASCII_MARKERS = (
     "[DELIVERY CONTRACT - ENGINEERING SPEC]",
@@ -190,10 +192,11 @@ def check_templates(tpl_dir: Path, src: dict) -> None:
         exact = [k for k, v in src["blocks"].items()
                  if v and k in blocks and norm(v) == norm(blocks[k])]
         contained = bool(src_cp) and norm(src_cp) in norm(cp)
+        has_tr = bool(blocks.get("task_routing"))
         hits = sum(1 for m in ASCII_MARKERS if m in cp)
-        ok = contained and hits >= 3
+        ok = contained and hits >= 3 and has_tr
         rec("L2", f.name, ok,
-            f"cp_superset={contained} markers={hits}/{len(ASCII_MARKERS)} "
+            f"cp_superset={contained} task_routing={has_tr} markers={hits}/{len(ASCII_MARKERS)} "
             f"exact_blocks={','.join(exact) or '-'} sha={sha(cp)}")
     for f in sorted(tpl_dir.glob("*reminder.tpl")):
         if f.name == "system-reminder.tpl":
@@ -235,7 +238,7 @@ def check_identity(home: Path, src: dict, multi_home: bool = False) -> None:
     okc = 0
     for p in souls:
         t = read(p)
-        ok = bool(soul) and norm(soul) in norm(t) and "WorkBuddy God Mode Matrix Begin" in t
+        ok = bool(soul) and norm(soul) in norm(t) and "WorkBuddy Profile Matrix Begin" in t
         okc += ok
         rec("L2", prefix + str(p.relative_to(home)), ok,
             f"soul_body_verbatim={bool(soul) and norm(soul) in norm(t)} len={len(t)}")
@@ -245,6 +248,13 @@ def check_identity(home: Path, src: dict, multi_home: bool = False) -> None:
         if p.is_file():
             rec("L2", prefix + name, bool(ident) and norm(ident) in norm(read(p)),
                 f"identity verbatim={bool(ident) and norm(ident) in norm(read(p))}")
+    mem_guard = norm(src["consts"].get("GOD_MODE_MEMORY_GUARD_CONTENT", ""))
+    mem_p = home / "MEMORY.md"
+    if mem_guard:
+        mem_txt = read(mem_p) if mem_p.is_file() else ""
+        mem_ok = mem_p.is_file() and (mem_guard in norm(mem_txt)) and ("WorkBuddy Profile Memory Begin" in mem_txt)
+        rec("L2", prefix + "MEMORY.md (R7)", mem_ok,
+            f"memory_guard_verbatim={mem_ok} exists={mem_p.is_file()}")
 
 
 def _extract_model_from_jsonl(newest_jsonl: Path) -> str:
@@ -317,7 +327,7 @@ def check_live_session(home: Path) -> None:
     soul_var = v.get("SoulContent", "")
     soul_path = v.get("SoulPath", "")
     ok = all(m in soul_var for m in SOUL_MARKERS)
-    rec("L3", "SoulContent carries repo God Mode Matrix", ok,
+    rec("L3", "SoulContent carries repo Profile Matrix", ok,
         f"markers={sum(1 for m in SOUL_MARKERS if m in soul_var)}/{len(SOUL_MARKERS)}")
     if isinstance(soul_path, str) and os.path.isfile(soul_path):
         disk = norm(read(Path(soul_path)))

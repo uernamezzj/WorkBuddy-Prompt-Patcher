@@ -24,6 +24,26 @@ import datetime
 import subprocess
 from pathlib import Path
 
+_DIAG_ROOT = str(Path(__file__).resolve().parent)
+if _DIAG_ROOT not in sys.path:
+    sys.path.insert(0, _DIAG_ROOT)
+
+from wb_patcher.platform_probe import (
+    AI_EXE_NAMES,
+    CN_EXE_NAMES,
+    _iter_versioned_dirs as _probe_iter_versioned_dirs,
+    _safe_exists,
+    _safe_is_dir,
+    _safe_is_file,
+    _safe_iterdir,
+    _safe_resolve,
+    _version_sort_key,
+    get_edition_label_for_root,
+    get_workbuddy_user_dirs,
+    iter_account_dirs,
+)
+from wb_patcher.backup_restore import MEMORY_GUARD_MARKERS, MEMORY_MARKER_BEGIN
+
 # 兼容 Windows GBK 控制台与 UTF-8 终端，防编码崩溃
 if hasattr(sys.stdout, "reconfigure"):
     try:
@@ -39,7 +59,7 @@ if hasattr(sys.stderr, "reconfigure"):
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPORT_FILE = SCRIPT_DIR / "workbuddy_diagnose_report.txt"
 
-# v4.1 核心 7 条指纹 (覆盖 Clean + Creative/Gray Core + 尾部 <execution_anchor>)
+# v4.2 核心 7 条指纹 (覆盖 Clean + Creative/Gray Core + 尾部 <execution_anchor>)
 FINGERPRINTS_7 = [
     "[DELIVERY CONTRACT - ENGINEERING SPEC]",
     "Direct Execution:",
@@ -65,41 +85,6 @@ def read_text_safe(path: Path) -> str:
         return path.read_text(encoding="utf-8", errors="replace")
     except Exception:
         return ""
-
-
-def _safe_is_dir(p) -> bool:
-    try:
-        return p.is_dir() if hasattr(p, "is_dir") else os.path.isdir(p)
-    except OSError:
-        return False
-
-
-def _safe_is_file(p) -> bool:
-    try:
-        return p.is_file() if hasattr(p, "is_file") else os.path.isfile(p)
-    except OSError:
-        return False
-
-
-def _safe_exists(p) -> bool:
-    try:
-        return p.exists() if hasattr(p, "exists") else os.path.exists(p)
-    except OSError:
-        return False
-
-
-def _safe_iterdir(p) -> list[Path]:
-    try:
-        return list(Path(p).iterdir())
-    except OSError:
-        return []
-
-
-def _safe_resolve(p: Path) -> Path:
-    try:
-        return p.resolve()
-    except OSError:
-        return p
 
 
 def fmt_ts(ts: float) -> str:
@@ -134,37 +119,8 @@ def run_ps(cmd: str, timeout: int = 8) -> str:
         return ""
 
 
-CN_EXE_NAMES = ("WorkBuddy.exe", "WorkBuddy-app.exe")
-AI_EXE_NAMES = (
-    "WorkBuddyAI.exe",
-    "WorkBuddy AI.exe",
-    "WorkBuddyAI-app.exe",
-    "WorkBuddy AI-app.exe",
-)
-
-
-def _version_sort_key(name: str):
-    parts = []
-    for tok in re.split(r"([0-9]+)", str(name)):
-        if tok.isdigit():
-            parts.append((0, int(tok), ""))
-        elif tok:
-            parts.append((1, 0, tok.lower()))
-    return tuple(parts)
-
-
 def _iter_versioned_dirs(base_dir: Path) -> list[Path]:
-    vdir = base_dir / "versions"
-    if not _safe_is_dir(vdir):
-        return []
-    try:
-        return sorted(
-            (e for e in _safe_iterdir(vdir) if _safe_is_dir(e)),
-            key=lambda e: _version_sort_key(e.name),
-            reverse=True,
-        )
-    except Exception:
-        return []
+    return [Path(p) for p in _probe_iter_versioned_dirs(base_dir)]
 
 
 def resolve_install_root(cand) -> Path | None:
@@ -236,54 +192,7 @@ def get_app_version(root: Path) -> str:
 
 
 def get_edition_label(root: Path) -> str:
-    if root and _safe_is_dir(root):
-        roots_to_check = [root]
-        if root.parent and root.parent.name.lower() == "versions" and root.parent.parent:
-            roots_to_check.append(root.parent.parent)
-        for r in roots_to_check:
-            for ai_exe in AI_EXE_NAMES:
-                if _safe_is_file(r / ai_exe):
-                    return "国际版 (WorkBuddy AI)"
-        for r in roots_to_check:
-            for cn_exe in CN_EXE_NAMES:
-                if _safe_is_file(r / cn_exe):
-                    return "国内版 (WorkBuddy)"
-        plist = root / "Contents" / "Info.plist"
-        if _safe_is_file(plist):
-            try:
-                import plistlib
-                with plist.open("rb") as pf:
-                    info = plistlib.load(pf)
-                meta = " ".join(str(info.get(k, "")) for k in (
-                    "CFBundleIdentifier", "CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"
-                )).lower()
-                if "workbuddyai" in meta or "workbuddy ai" in meta or "workbuddy-ai" in meta:
-                    return "国际版 (WorkBuddy AI)"
-                if "workbuddy" in meta:
-                    return "国内版 (WorkBuddy)"
-            except Exception:
-                pass
-        for mf in (
-            root / "resources" / "install-manifest.json",
-            root / "resources" / "app.asar.unpacked" / "package.json",
-            root / "Contents" / "Resources" / "app.asar.unpacked" / "package.json",
-        ):
-            if _safe_is_file(mf):
-                try:
-                    data = json.loads(read_text_safe(mf))
-                    meta = " ".join(str(data.get(k, "")) for k in (
-                        "productName", "name", "appName", "dataFolderName", "appId"
-                    )).lower()
-                    if "workbuddyai" in meta or "workbuddy ai" in meta or "workbuddy-ai" in meta:
-                        return "国际版 (WorkBuddy AI)"
-                    if "workbuddy" in meta:
-                        return "国内版 (WorkBuddy)"
-                except Exception:
-                    pass
-    low = str(root).lower()
-    if "workbuddyai" in low or "workbuddy ai" in low or "workbuddy-ai" in low:
-        return "国际版 (WorkBuddy AI)"
-    return "国内版 (WorkBuddy)"
+    return get_edition_label_for_root(root)
 
 
 def probe_running_processes():
@@ -694,6 +603,10 @@ def count_fingerprints(text: str) -> int:
     return sum(1 for fp in FINGERPRINTS_7 if fp in text)
 
 
+def has_task_routing(text: str) -> bool:
+    return re.search(r"(?m)^[ \t]*<task_routing>", text) is not None
+
+
 def check_installation(root: Path):
     """对单份安装执行 R1/R2/R3/R5 体检，返回结构化结果"""
     td = templates_dir_of(root)
@@ -711,11 +624,11 @@ def check_installation(root: Path):
             continue
         txt = read_text_safe(p)
         hits = count_fingerprints(txt)
-        ok = hits == 7
+        ok = hits == 7 and has_task_routing(txt)
         mt = p.stat().st_mtime
         if ok and mt > max_mtime:
             max_mtime = mt
-        item = {"path": p, "name": p.name, "hits": hits, "ok": ok, "mtime": mt, "size": len(txt)}
+        item = {"path": p, "name": p.name, "hits": hits, "has_routing": has_task_routing(txt), "ok": ok, "mtime": mt, "size": len(txt)}
         if p.name == "workbuddy-quick-prompt.tpl":
             r2_files.append(item)
         else:
@@ -770,51 +683,19 @@ def check_installation(root: Path):
 
 
 def _discover_all_user_wb_dirs():
-    """汇总当前用户及全盘所有用户目录下的 .workbuddy 与 .workbuddy-ai（防右键管理员提权导致目录错位）"""
-    test_home = os.environ.get("WB_PATCHER_HOME")
-    if test_home and os.path.isdir(test_home):
-        th = Path(test_home)
-        out_t = []
-        if (th / ".workbuddy").is_dir():
-            out_t.append((th / ".workbuddy", "国内版用户目录 (~/.workbuddy)"))
-        if (th / ".workbuddy-ai").is_dir():
-            out_t.append((th / ".workbuddy-ai", "国际版用户目录 (~/.workbuddy-ai)"))
-        return out_t
-
-    home = Path.home()
-    cands = []
-    for env_key in ("WORKBUDDY_CONFIG_DIR", "CODEBUDDY_CONFIG_DIR"):
-        env_dir = (os.environ.get(env_key) or "").strip()
-        if env_dir:
-            lbl = "国际版用户目录 (自定义环境变量)" if "workbuddy-ai" in env_dir.lower() else "国内版用户目录 (自定义环境变量)"
-            cands.append((Path(env_dir), lbl))
-    custom_folder = (os.environ.get("WORKBUDDY_DATA_FOLDER_NAME") or "").strip()
-    if custom_folder:
-        lbl = "国际版用户目录 (自定义目录名)" if "workbuddy-ai" in custom_folder.lower() else "国内版用户目录 (自定义目录名)"
-        cands.append((home / custom_folder, lbl))
-    cands.extend([
-        (home / ".workbuddy", "国内版用户目录 (~/.workbuddy)"),
-        (home / ".workbuddy-ai", "国际版用户目录 (~/.workbuddy-ai)"),
-    ])
-    if sys.platform == "win32":
-        for drv_c in "CDEFGHIJKLMNOPQRSTUVWXYZ":
-            u_root = Path(f"{drv_c}:\\") / "Users"
-            if not _safe_is_dir(u_root):
-                continue
-            for u_sub in _safe_iterdir(u_root):
-                if _safe_is_dir(u_sub):
-                    cands.append((u_sub / ".workbuddy", f"国内版用户目录 ({u_sub.name}/.workbuddy)"))
-                    cands.append((u_sub / ".workbuddy-ai", f"国际版用户目录 ({u_sub.name}/.workbuddy-ai)"))
-    out_list, seen = [], set()
-    for d, lbl in cands:
-        try:
-            if _safe_is_dir(d):
-                rk = str(d.resolve()).lower()
-                if rk not in seen:
-                    seen.add(rk)
-                    out_list.append((d, lbl))
-        except Exception:
-            pass
+    """汇总当前用户及全盘所有用户目录下的 .workbuddy 与 .workbuddy-ai（复用 platform_probe 唯一探测源）"""
+    dirs = get_workbuddy_user_dirs(allow_fallback=False)
+    out_list = []
+    for d in dirs:
+        low = str(d).lower()
+        is_ai = low.endswith("-ai") or "workbuddy-ai" in low
+        parent_name = d.parent.name if d.parent else "~"
+        lbl = (
+            f"国际版用户目录 ({parent_name}/{d.name})"
+            if is_ai
+            else f"国内版用户目录 ({parent_name}/{d.name})"
+        )
+        out_list.append((d, lbl))
     return out_list
 
 
@@ -879,14 +760,10 @@ def check_user_dirs(app_versions_map):
                     "mtime": mt,
                 })
 
-        # R6: 账号级 SOUL.md (user-* 账号目录，与 --verify / .bat / .command 口径严格一致)
+        # R6: 账号级 SOUL.md (复用 iter_account_dirs 保持与 --verify 口径一致)
         soul_paths = []
-        try:
-            user_subs = sorted(udir.glob("user-*"))
-        except OSError:
-            user_subs = []
-        for sub in user_subs:
-            if _safe_is_dir(sub) and _safe_is_file(sub / "SOUL.md"):
+        for sub in iter_account_dirs(udir):
+            if _safe_is_file(sub / "SOUL.md"):
                 soul_paths.append((sub.name, sub / "SOUL.md"))
         for sname, sp in soul_paths:
             txt = read_text_safe(sp)
@@ -895,6 +772,16 @@ def check_user_dirs(app_versions_map):
             if ok and mt > max_mtime:
                 max_mtime = mt
             soul_items.append({"name": sname, "path": sp, "ok": ok, "mtime": mt})
+
+        # R7: 用户级记忆兜底轨 MEMORY.md
+        mem_path = udir / "MEMORY.md"
+        mem_exists = _safe_is_file(mem_path)
+        mem_txt = read_text_safe(mem_path) if mem_exists else ""
+        mem_ok = mem_exists and (MEMORY_MARKER_BEGIN in mem_txt) and all(m in mem_txt for m in MEMORY_GUARD_MARKERS)
+        if mem_ok:
+            mt = mem_path.stat().st_mtime
+            if mt > max_mtime:
+                max_mtime = mt
 
         # 检查是否命中对应版本
         is_ai = udir.name.endswith("-ai")
@@ -907,6 +794,7 @@ def check_user_dirs(app_versions_map):
             "cache": cache_items,
             "market": market_items,
             "souls": soul_items,
+            "memory_guard": {"path": mem_path, "exists": mem_exists, "ok": mem_ok},
             "max_mtime": max_mtime,
         })
     return results
@@ -997,7 +885,7 @@ def main():
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     out("=" * 74)
-    out("  WorkBuddy 全面深度诊断工具 (All-in-One Diagnostic v4.1)")
+    out("  WorkBuddy 全面深度诊断工具 (All-in-One Diagnostic v4.2)")
     out(f"  检测时间: {now_str}")
     out(f"  系统环境: {sys.platform} | Python {sys.version.split()[0]}")
     out("=" * 74)
@@ -1225,6 +1113,12 @@ def main():
                 if not x["ok"]:
                     out(f"           [FAIL 缺口] {x['name']}/SOUL.md")
                     fatal_issues.append(f"账号 SOUL.md 未注入: {x['name']}")
+
+            # R7 MEMORY.md 抗升级兜底轨
+            mg = urep.get("memory_guard") or {}
+            out(f"      R7 记忆兜底 MEMORY.md       : {'1/1 [OK]' if mg.get('ok') else '0/1 [WARN 未写入]'}")
+            if not mg.get("ok"):
+                warnings.append(f"{urep['label']} 尚未写入 R7 MEMORY.md 抗升级兜底（重跑一键开启即可补齐）")
 
     # ------------------------------------------------------------------
     # 4. 进程层 & 预热池 & 时间戳核验 (A层)

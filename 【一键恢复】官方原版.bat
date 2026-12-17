@@ -1,10 +1,10 @@
 @echo off
 chcp 936 >nul
-title WorkBuddy 官方原版 - 一键还原 (v4.1 Restore Official Factory State)
+title WorkBuddy 官方原版 - 一键还原 (v4.2 Restore Official Factory State)
 cd /d "%~dp0"
 
 echo ================================================================
-echo    WorkBuddy 官方原版 - 一键还原 (v4.1 Restore to Official)
+echo    WorkBuddy 官方原版 - 一键还原 (v4.2 Restore to Official)
 echo    [从本地备份全量还原: 系统模板 + 根代理 + 用户神格 + 会话缓存]
 echo ================================================================
 echo.
@@ -154,7 +154,7 @@ if "%SKIP_KILL%"=="0" (
     if defined WB_RUNNING call :kill_wb_procs
 )
 
-echo [INFO] 正在启动还原脚本 (v4.1)，请稍候...
+echo [INFO] 正在启动还原脚本 (v4.2)，请稍候...
 set "PYTHONIOENCODING=gbk"
 if "%~1"=="" (
     "%PY_CMD%" -u "%~dp0batch_patch_prompts.py" --restore --require-closed

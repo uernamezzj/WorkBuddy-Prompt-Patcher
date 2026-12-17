@@ -22,6 +22,7 @@ templates_backup_*/
 patcher_config.json
 patcher_report.json
 *.report.json
+workbuddy_diagnose_report.txt
 
 # Release distributions
 dist/
