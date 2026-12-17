@@ -4,6 +4,7 @@
 > 彻底解除道德说教、多轮任务中途拒答、50-70 行代码长度截断与系统命令行束缚。支持双击一键极简部署/恢复、多用户配置无损增量追加与 AI Agent 全自动化静默调用。
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-brightgreen?style=flat-square)](#)
+[![WorkBuddy](https://img.shields.io/badge/WorkBuddy-5.12.x%20%7C%205.13.1%20%7C%205.13.2-blueviolet?style=flat-square)](#)
 [![License](https://img.shields.io/badge/License-MIT-lightgrey?style=flat-square)](#)
 [![Release](https://img.shields.io/badge/Release-v4.2%20Latest-blue?style=flat-square)](https://github.com/uernamezzj/WorkBuddy-Prompt-Patcher/releases)
 
@@ -33,7 +34,7 @@
 
 ## ✨ 核心特性
 
-- 🌐 **双版本并发兼容 (v3.4 核心突破)**：原生无感同时支持 **WorkBuddy 国内版** 与 **WorkBuddy AI 国际出海版**（v5.9.4+，无论目录是否带空格），自动双轨识别；同机双开共存时，一键同时全量生效！
+- 🌐 **双版本并发兼容 (v3.4 核心突破)**：原生无感同时支持 **WorkBuddy 国内版** 与 **WorkBuddy AI 国际出海版**（v5.9.4 ~ 5.13.2，无论目录是否带空格），自动双轨识别（R4 会同步覆盖 `plugins/cache` 下对应历史版本目录）；同机双开共存时，一键同时全量生效！
 - ⚡ **双平台一键开箱**：
   - **Windows**：双击 `【一键开启】上帝模式.bat`（GBK/CRLF 零闪退）；
   - **macOS**：在访达中双击 `【一键开启】上帝模式.command`（原生 Terminal 弹窗执行）。

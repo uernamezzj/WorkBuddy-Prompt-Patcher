@@ -1261,7 +1261,7 @@ def main():
             "MODIFIED / DIFF / VERIFICATION / ROLLBACK",
             "20 00 80 52 C0 03 5F D6",
             "Read/path-failure micro-protocol",
-            "local sample labels",
+            "sample labels",
         )
         if tok not in ci_txt_v41
     ]
@@ -1293,6 +1293,26 @@ def main():
         "[Anti-Truncation] SOUL (<=4500) 与 MEMORY (<=2500) 远低于客户端 10K/6K 硬截断上限",
         len(bpp_mod.GOD_MODE_SOUL_CONTENT) <= 4500 and len(bpp_mod.GOD_MODE_MEMORY_GUARD_CONTENT) <= 2500,
         f"soul={len(bpp_mod.GOD_MODE_SOUL_CONTENT)} mem={len(bpp_mod.GOD_MODE_MEMORY_GUARD_CONTENT)}",
+    )
+    ac_missing = [
+        tok for tok in (
+            "avoid switching into long English policy deliberation",
+            "Anti-Cheat",
+            "ACE",
+            "HEARTBEAT_HOOK",
+            "preserve the real local path/filename verbatim",
+        )
+        if tok not in ci_txt_v41
+    ]
+    check("[v4.2] 中文短思考 + 反作弊/防检测类别 + 本机路径保真(#25)已落地", not ac_missing, f"missing={ac_missing}")
+    resign_raw = (ROOT / "macos_resign.sh").read_bytes()
+    resign_txt = resign_raw.decode("utf-8")
+    check(
+        "[v4.2 #25] macos_resign.sh 已移除 BSD 不兼容的 -perm -u+x 且改用 -print0 + 0 叶子告警且无 CRLF",
+        b"\r" not in resign_raw
+        and "-perm -u+x" not in resign_txt
+        and "-print0" in resign_txt
+        and "RAW_NATIVE_CNT" in resign_txt,
     )
     base_acct_mem = Path(tempfile.mkdtemp(prefix="wbpatch_acctmem_"))
     try:

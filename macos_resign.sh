@@ -83,32 +83,36 @@ is_macho() {
 }
 
 # --- 1. 收集全包叶子 Mach-O：Frameworks/Libraries/*.dylib + Helpers + ShipIt + Resources/*.dylib/*.node/CLI ---
-LEAVES="$(
-  if [ -d "$APP/Contents" ]; then
-    find "$APP/Contents" -type f \( -name '*.dylib' -o -name '*.node' -o -name '*.so' -o -perm -u+x \) 2>/dev/null \
-    | while IFS= read -r cand; do
-        # 跳过由外层 .app / .appex / .xpc 统一签名的主二进制
-        case "$cand" in
-          */Contents/MacOS/*) continue ;;
-        esac
-        # 跳过 .framework 的主二进制 (Versions/<ver>/<FrameworkName>)，交由步骤 4 签框架本身
-        case "$cand" in
-          *.framework/Versions/*/*)
-            fw_dir="${cand%%.framework/Versions/*}"
-            fw_name="$(basename "$fw_dir")"
-            cand_base="$(basename "$cand")"
-            if [ "$cand_base" = "$fw_name" ]; then
-              continue
-            fi
-            ;;
-        esac
-        # 严格过滤 Mach-O，绝不误签 .sh / .js / .py 等纯文本可执行脚本
-        if is_macho "$cand"; then
-          printf '%s\n' "$cand"
+# 兼容 macOS BSD find：改用 -print0 遍历并在 bash 内按扩展名/[ -x ]+file 精准判定
+LEAF_FILES=()
+if [ -d "$APP/Contents" ]; then
+  while IFS= read -r -d '' cand; do
+    # 跳过由外层 .app / .appex / .xpc 统一签名的主二进制
+    case "$cand" in
+      */Contents/MacOS/*) continue ;;
+    esac
+    # 仅检测动态库、Node 原生扩展或带执行权限的候选文件
+    case "$cand" in
+      *.dylib|*.node|*.so) ;;
+      *) [ -x "$cand" ] || continue ;;
+    esac
+    # 跳过 .framework 的主二进制 (Versions/<ver>/<FrameworkName>)，交由步骤 4 签框架本身
+    case "$cand" in
+      *.framework/Versions/*/*)
+        fw_dir="${cand%%.framework/Versions/*}"
+        fw_name="$(basename "$fw_dir")"
+        cand_base="$(basename "$cand")"
+        if [ "$cand_base" = "$fw_name" ]; then
+          continue
         fi
-      done | sort -u
-  fi
-)"
+        ;;
+    esac
+    # 严格过滤 Mach-O，绝不误签 .sh / .js / .py 等纯文本可执行脚本
+    if is_macho "$cand"; then
+      LEAF_FILES+=("$cand")
+    fi
+  done < <(find "$APP/Contents" -type f -print0 2>/dev/null)
+fi
 
 # --- 2. 收集嵌套 bundle ---
 BUNDLES="$(find "$APP" \
@@ -117,10 +121,16 @@ BUNDLES="$(find "$APP" \
 
 # --- 3. 先签叶子 Mach-O（最内层） ---
 LC=0
-while IFS= read -r bin; do
+for bin in "${LEAF_FILES[@]}"; do
   [ -z "$bin" ] && continue
   if sign_leaf "$bin"; then LC=$((LC + 1)); fi
-done <<< "$LEAVES"
+done
+if [ "$LC" -eq 0 ] && [ -d "$APP/Contents" ]; then
+  RAW_NATIVE_CNT="$(find "$APP/Contents" -type f \( -name '*.dylib' -o -name '*.node' \) 2>/dev/null | wc -l | tr -d ' ')"
+  if [ "${RAW_NATIVE_CNT:-0}" -gt 0 ]; then
+    echo "[WARN] 检测到 ${RAW_NATIVE_CNT} 个 .dylib/.node 但叶子 Mach-O 重签数为 0，请检查 /usr/bin/file 输出与文件权限"
+  fi
+fi
 
 # --- 4. 再签嵌套 bundle，深度倒序（内层先、外层后） ---
 SORTED="$(printf '%s\n' "$BUNDLES" | awk '{print length($0)"\t"$0}' | sort -rn | cut -f2-)"
