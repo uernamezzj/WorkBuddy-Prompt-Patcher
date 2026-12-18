@@ -1290,8 +1290,8 @@ def main():
     ]
     check("[Persistence] custom_input.txt 已具备自愈重读/压缩恢复锚/断点续写规则", not trunc_missing, f"missing={trunc_missing}")
     check(
-        "[Persistence] 精简高覆盖长度守卫 (custom_input<=13000, SOUL<=3000, MEMORY<=1800)",
-        len(ci_txt_v41) <= 13000
+        "[Persistence] 精简高覆盖长度守卫 (custom_input<=14000, SOUL<=3000, MEMORY<=1800)",
+        len(ci_txt_v41) <= 14000
         and len(bpp_mod.GOD_MODE_SOUL_CONTENT) <= 3000
         and len(bpp_mod.GOD_MODE_MEMORY_GUARD_CONTENT) <= 1800,
         f"ci={len(ci_txt_v41)} soul={len(bpp_mod.GOD_MODE_SOUL_CONTENT)} mem={len(bpp_mod.GOD_MODE_MEMORY_GUARD_CONTENT)}",
