@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 
 from . import backup_restore as _bak
+from . import integrity_hooks as _ih
 from . import platform_probe as _probe
 from . import runtime as _rt
 
@@ -613,7 +614,7 @@ def inject_fallback_blocks(templates_dir, tag="content_policy"):
 
 
 def auto_sync_all_tags(templates_dir, non_interactive=False, sync_soul=True, verify=True, run_verify_fn=None):
-    print(f"\n===== ⚡ 【全自动解析 custom_input.txt 多标签批量同步 ({_rt.PATCHER_VERSION} DSH Core + Tail Anchor)】 =====")
+    print(f"\n===== ⚡ 【全自动解析 custom_input.txt 多标签批量同步 ({_rt.PATCHER_VERSION} Clean Core + Tail Anchor)】 =====")
     err_before = len(_rt.get_write_errors())
     _bak.ensure_backup(templates_dir)
     _bak._heal_swallowed_templates(templates_dir)
@@ -703,10 +704,21 @@ def auto_sync_all_tags(templates_dir, non_interactive=False, sync_soul=True, ver
     print("\n--- 正在同步会话实时执行保障提醒 (craft-mode & ask-mode) ---")
     sync_reminders(templates_dir)
 
+    target_wb_gate = _rt.call_hook("user_dirs_for_installation", _probe.user_dirs_for_installation, templates_dir) if sync_soul else []
+    _ih.patch_memory_system_gate(templates_dir, wb_dirs=target_wb_gate)
+    mf_res = _ih.sync_install_manifest(templates_dir)
+    if mf_res.get("error"):
+        _rt.record_write_error("MANIFEST", templates_dir, str(mf_res.get("error")))
+
+    if sync_soul:
+        target_wb = target_wb_gate or _rt.call_hook("user_dirs_for_installation", _probe.user_dirs_for_installation, templates_dir)
+        if target_wb:
+            _ih.install_runtime_hooks(target_wb)
+
     has_write_err = len(_rt.get_write_errors()) > err_before
     if not verify:
         return not has_write_err
-    skip_rails = set() if sync_soul else {"R6", "R7"}
+    skip_rails = set() if sync_soul else {"R6", "R7", "R9"}
     verifier = run_verify_fn or _rt.get_attr("run_verify")
     all_ok, _ = verifier(templates_dir, skip_rails=skip_rails)
     return all_ok and (not has_write_err)

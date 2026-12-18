@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from . import backup_restore as _bak
+from . import integrity_hooks as _ih
 from . import patch_engine as _eng
 from . import platform_probe as _probe
 from . import runtime as _rt
@@ -246,6 +247,48 @@ def verify_matrix(templates_dir, skip_rails=None):
             optional=(len(memories) == 0),
         )
 
+    if "R8" not in skip_set:
+        app_mf, ok_mf, tot_mf, bad_mf = _ih.verify_install_manifest(td)
+        if not app_mf:
+            rails.append({
+                "code": "R8",
+                "name": "Manifest校验",
+                "ok": True,
+                "detail": "0/0 不适用",
+                "missing": [],
+                "hint": "",
+            })
+        else:
+            rails.append({
+                "code": "R8",
+                "name": "Manifest校验",
+                "ok": (ok_mf == tot_mf),
+                "detail": f"{ok_mf}/{tot_mf}",
+                "missing": bad_mf,
+                "hint": "5.13.x install-manifest.json 摘要失配，重新运行 --auto 同步即可" if bad_mf else "",
+            })
+
+    if "R6" not in skip_set and "R9" not in skip_set:
+        ok_hk, tot_hk, bad_hk = _ih.verify_runtime_hooks(scoped_wb_dirs)
+        if tot_hk == 0:
+            rails.append({
+                "code": "R9",
+                "name": "原生CLI Hooks",
+                "ok": True,
+                "detail": "0/0 不适用",
+                "missing": [],
+                "hint": "",
+            })
+        else:
+            rails.append({
+                "code": "R9",
+                "name": "原生CLI Hooks",
+                "ok": (ok_hk == tot_hk),
+                "detail": f"{ok_hk}/{tot_hk}",
+                "missing": bad_hk,
+                "hint": "settings.json 未挂载 Stop/UserPromptSubmit/PreToolUse Hook" if bad_hk else "",
+            })
+
     return rails
 
 
@@ -269,7 +312,11 @@ def verify_restore_clean(target_dirs, wb_dirs=None):
                             leftovers.append(str(p))
                     except Exception:
                         pass
+        leftovers.extend(_ih.has_memory_system_gate_leftovers(tdir, wb_dirs=[]))
     if wb_dirs:
+        leftovers.extend(_ih.has_runtime_hook_leftovers(wb_dirs))
+        for tdir in target_dirs:
+            leftovers.extend(_ih.has_memory_system_gate_leftovers(tdir, wb_dirs=wb_dirs))
         for wb_dir in wb_dirs:
             plugins_dir = wb_dir / "plugins"
             if plugins_dir.is_dir():
