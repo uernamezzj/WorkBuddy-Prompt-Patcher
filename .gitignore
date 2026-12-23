@@ -24,6 +24,10 @@ patcher_report.json
 *.report.json
 workbuddy_diagnose_report.txt
 
+# Local research notes
+WorkBuddy_Research_Notes.md
+WorkBuddy_Reverse_Engineering_Report.md
+
 # Release distributions
 dist/
 *.zip
