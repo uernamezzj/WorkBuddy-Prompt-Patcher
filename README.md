@@ -54,6 +54,12 @@
 
 ---
 
+## 🐧 Linux 社区移植版
+
+Linux 用户可使用社区移植版 [WorkBuddy-Prompt-Patcher-Linux](https://github.com/baimuy/WorkBuddy-Prompt-Patcher-Linux)：纯 bash + 系统 python3，支持 /opt、/usr、AppImage 与 .desktop 启动项，提供一键部署与一键无损还原官方原版，并附中英文说明。基于本仓库移植，感谢原作者 @uernamezzj。
+
+---
+
 ## 💬 交流群
 
 - **QQ 群**：WorkBuddy5 群（`1105598228`）
