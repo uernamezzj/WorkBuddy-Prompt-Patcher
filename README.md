@@ -60,7 +60,7 @@
 
 ## 🐧 Linux 社区移植版
 
-Linux 用户可使用社区移植版 [WorkBuddy-Prompt-Patcher-Linux](https://github.com/baimuy/WorkBuddy-Prompt-Patcher-Linux)：纯 bash + 系统 python3，支持 /opt、/usr、AppImage 与 .desktop 启动项，提供一键部署与一键无损还原官方原版，并附中英文说明。基于本仓库移植，感谢原作者 @uernamezzj。
+Linux 用户可使用社区移植版 [WorkBuddy-Prompt-Patcher-Linux](https://github.com/baimuy/WorkBuddy-Prompt-Patcher-Linux)：纯 bash + 系统 python3，支持 /opt、/usr、AppImage 与 .desktop 启动项，提供一键部署与一键无损还原官方原版，并附中英文说明。基于本仓库 **v4.0** 的第三方维护移植版（非本仓库官方 v4.2，不含 R8/R9，请按需自取并自行留意）。
 
 ---
 
