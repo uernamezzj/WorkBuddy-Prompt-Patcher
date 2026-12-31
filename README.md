@@ -18,10 +18,14 @@
 | :--- | :--- |
 | [⬇️ 夸克网盘直链（国内推荐，小白首选）](https://pan.quark.cn/s/68859909bc85) | `WorkBuddy-Patcher-v4.2-20261224.zip`（口令：`/~8c7d3dC6T1~:/`），国内免梯极速下载 |
 | [⬇️ GitHub Release 最新版 (ZIP)](https://github.com/uernamezzj/WorkBuddy-Prompt-Patcher/releases/latest) | Win + macOS 单包通用，**内置免安装 Python 3.12.8**，离线解压即用 |
+| [🛡️ 夸克网盘：防自动更新小插件（群友分享）](https://pan.quark.cn/s/2ac4a89a38ce) | 群友分享的第三方小插件，用于屏蔽 WorkBuddy 自动更新（非本仓库官方维护，按需自取） |
 
-<p align="left">
-  <img src="assets/quark_download.png" width="180" alt="夸克网盘扫码下载" />
-</p>
+<table>
+  <tr>
+    <td align="center"><img src="assets/quark_download.png" width="160" alt="夸克网盘扫码下载" /><br/><sub>主程序下载</sub></td>
+    <td align="center"><img src="assets/quark_anti_update.png" width="160" alt="防自动更新小插件（群友分享）" /><br/><sub>防自动更新插件（群友分享）</sub></td>
+  </tr>
+</table>
 
 ### 三步上手
 1. 先打开并登录一次 WorkBuddy，然后**完全退出客户端**
